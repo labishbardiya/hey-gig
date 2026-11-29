@@ -13,44 +13,70 @@ def inspect_page(jpeg):
     if image is None:
         raise ValueError('Could not decode the camera image.')
     gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    edges = cv2.Canny(cv2.GaussianBlur(gray, (5, 5), 0), 50, 150)
-    edges = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
-    contours, _ = cv2.findContours(edges, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    # Look at both the page's outline and the filled light-paper region. An
+    # edge-only detector can lose a page when one edge blends into the desk.
     height, width = gray.shape
-    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
-        area = cv2.contourArea(contour) / (height * width)
-        if area < .24:
-            break
+    scale = min(1.0, 960 / max(height, width))
+    preview = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else gray
+    small_height, small_width = preview.shape
+    softened = cv2.GaussianBlur(preview, (5, 5), 0)
+    _, region = cv2.threshold(softened, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    edges = cv2.Canny(softened, 35, 105)
+    kernel = np.ones((5, 5), np.uint8)
+    contours = []
+    for mask in (edges, region):
+        connected = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        found, _ = cv2.findContours(connected, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        contours.extend(found)
+    candidates = []
+    for contour in contours:
+        area = cv2.contourArea(contour) / (small_height * small_width)
+        if not .18 <= area <= .94:
+            continue
         corners = cv2.approxPolyDP(contour, .025 * cv2.arcLength(contour, True), True)
-        if area > .94 or len(corners) != 4 or not cv2.isContourConvex(corners):
+        if len(corners) != 4 or not cv2.isContourConvex(corners):
             continue
-        points = corners.reshape(4, 2).astype(np.float32)
-        diagonal = points[:, 0] + points[:, 1]
-        cross = points[:, 0] - points[:, 1]
-        ordered = points[[diagonal.argmin(), cross.argmax(), diagonal.argmax(), cross.argmin()]]
-        if len(np.unique(ordered, axis=0)) != 4:
+        points = corners.reshape(4, 2).astype(np.float32) / scale
+        margin = max(4, round(min(width, height) * .008))
+        if np.any(points < margin) or np.any(points >= [width - margin, height - margin]):
             continue
-        if np.any(ordered < 4) or np.any(ordered >= [width - 4, height - 4]):
+        # Sort cyclically so adjacent corners remain distinct even in a
+        # strongly rotated diamond. Then choose the upper-left start.
+        centered = points - points.mean(axis=0)
+        cyclic = points[np.argsort(np.arctan2(centered[:, 1], centered[:, 0]))]
+        ordered = np.roll(cyclic, -int(np.argmin(cyclic.sum(axis=1))), axis=0)
+        segment = np.roll(ordered, -1, axis=0) - ordered
+        length = np.linalg.norm(segment, axis=1)
+        if min(length) < 70:
             continue
-        tl, tr, br, bl = ordered
-        w = int(max(np.linalg.norm(tr - tl), np.linalg.norm(br - bl)))
-        h = int(max(np.linalg.norm(bl - tl), np.linalg.norm(br - tr)))
-        if min(w, h) < 110:
+        w, h = int(max(length[0], length[2])), int(max(length[1], length[3]))
+        if min(w, h) < 110 or max(w, h) > 3 * min(w, h):
             continue
-        target = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
-        transform = cv2.getPerspectiveTransform(ordered, target)
-        page = cv2.warpPerspective(gray, transform, (w, h))
-        if cv2.Laplacian(page[8:-8, 8:-8], cv2.CV_64F).var() < 45:
-            return {'status': 'Page is blurry. Hold steady or adjust focus.'}
-        thumb = cv2.resize(page, (16, 16), interpolation=cv2.INTER_AREA)
-        signature = ''.join('1' if value < thumb.mean() else '0' for value in thumb.flat)
-        cleaned = cv2.normalize(page, None, 15, 245, cv2.NORM_MINMAX)
-        ok, encoded = cv2.imencode('.jpg', cleaned, [cv2.IMWRITE_JPEG_QUALITY, 92])
-        if not ok:
-            raise ValueError('Could not encode the cleaned page.')
-        return {'corners': ordered.round().astype(int).tolist(), 'signature': signature,
-                'jpeg': base64.b64encode(encoded).decode('ascii')}
-    return {'status': 'Fit all four page corners inside the frame.'}
+        normalized = segment / length[:, None]
+        skew = np.abs((normalized * np.roll(normalized, 1, axis=0)).sum(axis=1)).mean()
+        candidates.append((area * (1 - .45 * skew), ordered, w, h))
+    if not candidates:
+        return {'status': 'Fit all four page corners inside the frame.'}
+    _, ordered, w, h = max(candidates, key=lambda candidate: candidate[0])
+    target = np.float32([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]])
+    transform = cv2.getPerspectiveTransform(ordered, target)
+    page = cv2.warpPerspective(gray, transform, (w, h))
+    # Estimate paper illumination at a small scale, then remove shadows
+    # without binarizing the page or changing the OCR box coordinates.
+    reduced = cv2.resize(page, (96, 96), interpolation=cv2.INTER_AREA)
+    background = cv2.morphologyEx(reduced, cv2.MORPH_CLOSE, np.ones((11, 11), np.uint8))
+    background = cv2.GaussianBlur(background, (11, 11), 0)
+    background = cv2.resize(background, (w, h), interpolation=cv2.INTER_CUBIC)
+    cleaned = cv2.divide(page, np.maximum(background, 55), scale=245)
+    if cv2.Laplacian(cleaned[8:-8, 8:-8], cv2.CV_64F).var() < 45:
+        return {'status': 'Page text is blurry or faint. Move closer and hold steady.'}
+    thumb = cv2.resize(cleaned, (16, 16), interpolation=cv2.INTER_AREA)
+    signature = ''.join('1' if value < thumb.mean() else '0' for value in thumb.flat)
+    ok, encoded = cv2.imencode('.jpg', cleaned, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if not ok:
+        raise ValueError('Could not encode the cleaned page.')
+    return {'corners': ordered.round().astype(int).tolist(), 'signature': signature,
+            'jpeg': base64.b64encode(encoded).decode('ascii')}
 
 
 def prepare_text_image(jpeg):
@@ -97,10 +123,17 @@ def prepare_text_image(jpeg):
     return encoded.tobytes() if ok else jpeg
 
 
-def extract_lines(jpeg):
+def extract_lines(jpeg, *, language='eng', layout='paragraph'):
+    from gig.ocr import ocr_options, ocria_page
+
+    options = ocr_options(language, layout)
     prepared = prepare_text_image(jpeg)
+    if language == 'eng':
+        page = ocria_page(prepared)
+        if page and (lines := ocria_lines(page, prepared)):
+            return lines
     result = subprocess.run(
-        ['tesseract', 'stdin', 'stdout', '-l', 'eng', '--dpi', '150', '--psm', '6', 'tsv'],
+        ['tesseract', 'stdin', 'stdout', *options, 'tsv'],
         input=prepared, check=True, capture_output=True, timeout=25,
     )
     lines = {}
@@ -113,6 +146,38 @@ def extract_lines(jpeg):
         lines.setdefault(key, []).append(word)
     return [{'text': ' '.join(word['text'] for word in words), 'words': words}
             for words in lines.values()]
+
+
+def ocria_lines(page, image):
+    """Normalize OCRia's line spans to the existing extraction coordinates."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        return []
+
+    raster = cv2.imdecode(np.frombuffer(image, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+    if raster is None:
+        return []
+    try:
+        h, w = raster.shape
+        sx, sy = w / page['width'], h / page['height']
+        lines = []
+        for span in page['text_items']:
+            text = span['text'].strip()
+            if not text:
+                continue
+            confidence = float(span.get('confidence') or 0)
+            box = [round(span[coordinate] * scale) for coordinate, scale in
+                   (('x', sx), ('y', sy), ('width', sx), ('height', sy))]
+            lines.append({'text': text, 'box': box, 'engine': 'ocria-nano',
+                          'words': [{'text': text, 'confidence': confidence, 'box': box,
+                                     'granularity': 'line'}]})
+        if lines and np.mean([line['words'][0]['confidence'] for line in lines]) >= .70:
+            return lines
+    except (ValueError, KeyError, TypeError, ArithmeticError):
+        pass
+    return []
 
 
 def read_qr(jpeg):

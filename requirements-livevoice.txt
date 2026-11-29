@@ -1,0 +1,1 @@
+pipecat-ai[webrtc,openai]==1.17.0

@@ -11,7 +11,7 @@ from gig.library import Library
 class DeliveryTests(unittest.TestCase):
     def test_delivery_requires_approval_and_whatsapp_only_creates_handoff(self):
         with tempfile.TemporaryDirectory() as folder, \
-                patch('gig.delivery.drive_access_token', return_value='fixture'), \
+                patch('gig.delivery.drive_configured', return_value=True), \
                 patch('gig.delivery.telegram_configured', return_value=True), \
                 patch('gig.delivery.send_telegram', return_value='123') as telegram, \
                 patch('gig.delivery.upload_pdf', return_value='https://drive.google.com/file/d/test/view') as upload:

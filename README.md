@@ -78,14 +78,16 @@ Run both previews for 20 minutes. Keep a second Pi terminal open and use `watch 
 ## Searchable PDF export
 
 Start the Mac preview and connect to the reading camera. Hold each page steady in
-view and choose **Add reading frame**. Review the thumbnails and remove any
+view and tap **+**. Review the thumbnails and exclude any
 unwanted captures. Choose **Save searchable PDF** to download one PDF with up to
 20 pages in capture order. The browser saves it using its download settings.
 
-The Mac receiver needs `tesseract` with the English (`eng`) language data and
-`qpdf` on its PATH. The Homebrew OCRmyPDF installation supplies both commands.
-Tesseract recognizes the camera JPEGs directly and adds a text layer to each
-page. qpdf merges the pages. OCR uses local temporary files during export.
+The backend uses OCRia-nano-1 through LiteParse for English pages. Set
+`GIG_OCRIA_LIT` to the installed `lit` binary if it is outside
+`~/.local/share/hey-gig/ocria/bin/lit`, then run `lit models pull ocria-nano`
+with that installation. ReportLab embeds the recognized text over the camera
+image and qpdf joins the pages. Keep Tesseract available for Hindi and for
+pages that need fallback. OCR uses local temporary files during export.
 The capture queue lasts for the lifetime of the browser tab.
 
 Use a sharp, well-lit, upright image of printed text. The current mode expects a
@@ -111,7 +113,7 @@ to keep separate from your regular library.
 
 ## Automatic capture and structured text
 
-On the Mac, create a scan environment with Python 3.12 and OpenCV:
+On the Mac, create a scan environment with Python 3.12:
 
 ```sh
 uv venv --python 3.12 .venv-scan
@@ -145,6 +147,9 @@ Use `--port 18765` when starting `gig.preview` on the Mac, then enter that
 session's token in the tablet app. Both screens then use the same receiver
 and library. For library-only use, start `gig.server --port 18765` with
 `GIG_TOKEN` set. The app uses USB loopback and requires the Mac server.
+With `--identity-file`, the preview keeps the companion available and retries
+the Pi connection after a disconnect. The camera returns when SSH and the
+camera are available again.
 
 The companion shows saved documents, share approvals, activity, reminders and
 routines. Reminders become due in the running backend and appear in Activity.
@@ -194,8 +199,9 @@ Pick **Live CALL-E**, enter one authorized international number, review the
 task and destination, and confirm **Approve and place call**. Calls V2 can
 charge credits. Start with a consenting test recipient.
 
-The Mac submits a single immediate outbound call using an idempotency key
-stored with its approved draft. It polls using the returned CALL-E resource
+The Mac submits an immediate outbound call using the idempotency key
+stored with its approved draft. If the initial request times out, the Mac
+retries once using the same key and the same request body. It polls using the returned CALL-E resource
 ID and resumes polling that ID after a restart. The separate billing ID
 appears when CALL-E reports it. If submission is unconfirmed, check the
 provider dashboard before creating another draft. Pre-dial cancellation is
@@ -234,9 +240,16 @@ Android companion requests microphone permission at first use. Capture
 stops when the privacy switch changes or the backend becomes unreachable.
 
 The Mac needs whisper.cpp, FFmpeg and macOS speech synthesis with **Lekha**
-available. The English ASR model is the existing `ggml-base.en.bin`.
-Place `ggml-small-q5_1.bin` in the same models folder for Hindi input,
-or set `GIG_MULTILINGUAL_MODEL` to a compatible local model. Start the
+available. The Mac prefers the local Helsinki-NLP OPUS-MT models when
+`~/.local/share/hey-gig/translation/venv/bin/python` contains CTranslate2 and
+SentencePiece and the matching `en-hi-ct2` and `hi-en-ct2` directories contain
+the converted models and their `source.spm` and `target.spm`. Hinglish keeps
+common English terms used in the original sentence. Otherwise the translation
+uses the local llama.cpp model below. The English ASR model is the existing `ggml-base.en.bin`.
+Place `ggml-medium-q5_0.bin` in the same folder for Hindi transcription and
+direct speech-to-English translation. The smaller `ggml-small-q5_1.bin` model
+or a compatible `GIG_MULTILINGUAL_MODEL` override can also provide the
+transcript for the local text translator. Start the
 Qwen3 1.7B GGUF translation service on the Mac:
 
 ```sh
@@ -258,11 +271,10 @@ then review the destination under **Approvals**. Drive and Telegram submit
 once after approval. An unconfirmed submission requires checking the provider
 before creating another draft.
 
-- **Google Drive** uses an OAuth access token with the
-  `https://www.googleapis.com/auth/drive.file` scope. Set
-  `GIG_GOOGLE_DRIVE_TOKEN` or save it to
-  `~/.local/share/hey-gig/google-drive-token` with mode 600. Enable the Drive
-  API for the OAuth project. Replace the access token when it expires.
+- **Google Drive** uses per-file OAuth access (`drive.file`). The Mac
+  renews short-lived access tokens using a privately stored refresh token.
+  A manual access token remains supported via `GIG_GOOGLE_DRIVE_TOKEN` or
+  `python3 -m gig.provider_setup save drive` if no refresh credential is set.
 - **Telegram** uses `GIG_TELEGRAM_BOT_TOKEN` or the owner-only
   `~/.local/share/hey-gig/telegram-bot-token` file. Use a chat ID for a chat
   that has started the bot or a channel where the bot can post. The PDF
@@ -283,21 +295,18 @@ From the repository on the Mac, run the matching command below and paste the
 value into its hidden Terminal prompt. Keep credentials out of chat and Git.
 
 ```sh
-python3 -m gig.provider_setup save drive
 python3 -m gig.provider_setup save telegram
 python3 -m gig.provider_setup save routes
 ```
 
-**Drive.** In Google Cloud, enable the Google Drive API. Set up the OAuth
-app's Branding and Audience. For an External app in Testing, add your Google
-account as a test user. Under Clients create a Web application with authorized
-redirect URI `https://developers.google.com/oauthplayground`. In the
-[OAuth Playground](https://developers.google.com/oauthplayground/), open the
-gear, enable **Use your own OAuth credentials**, and enter that client ID and
-secret. Enter `https://www.googleapis.com/auth/drive.file` in Step 1 and
-authorize. In Step 2 exchange the authorization code and save the **access
-token** with the command above. Refresh it in the Playground and save the
-replacement when it expires. Hey GIG does not use the client secret or refresh token.
+**Drive.** Enable the Google Drive API and configure the OAuth app's Branding
+and Audience. For an External app in Testing, add your account as a test user.
+Create a **Desktop app** OAuth client and download its JSON. Move it to
+`~/.local/share/hey-gig/google-drive-client.json`, set permissions to `600`, and
+run `python3 -m gig.drive_authorize` from the repository on the Mac. Approve
+limited Drive access in Safari. Run the same command again if Google revokes
+the grant or its refresh token expires. Google expires these refresh tokens
+after seven days while an External app is in Testing.
 
 **Telegram.** Open [@BotFather](https://t.me/BotFather), send `/newbot`,
 and save the resulting token. Open the new bot from the intended private test
@@ -315,3 +324,133 @@ APIs & Services → Credentials, create an API key and choose **Restrict key →
 Routes API**. If this Mac has a stable public egress IP, also apply that
 server IP restriction. Save the key with the Routes command. In the app, use
 **Maps → Request distance and time with Routes API** to request an estimate.
+
+## Expanded local workflows
+
+- The Assistant asks for one missing reminder or call detail at a time. For
+  example, send “Remind me”, “Check the camera”, “Tomorrow”, then “5 PM”.
+  Drafts expire after 30 minutes or when the Mac backend restarts. Calls
+  still require review and approval in Calls.
+- Say or type “Plan a project” in Assistant. It collects the idea, audience,
+  first demo, and success criteria one at a time, then shows a Markdown brief
+  you can review and copy.
+- Local tutoring uses the llama.cpp chat model service. Start with
+  “Explain” or “Solve”, then use “Follow up” in the same tab. Tutoring has
+  no access to action tools.
+- A routine can pause the camera and microphone before opening a selected
+  screen. The existing single-action routines still work.
+- OCR settings apply to extraction and the searchable PDF. Install
+  `tesseract-lang` for Hindi and mixed-language pages.
+- Translation supports a Hindi or Hinglish tablet reply and an early
+  stop button while recording on the tablet.
+- Tools reads or translates visible text and suggests a text-based image
+  search using the local vision model. The search opens only on selection.
+- Research accepts up to three public URLs and saves labeled excerpts in
+  Activity for later search. Route steps, when available from Google Routes,
+  can be reviewed one at a time in Maps.
+## Rehearse the glasses demo
+
+1. Open Assistant on the tablet, enable **Use live camera for questions**, and
+   ask “What shape and color is the object?” If the camera view is blurred,
+   the backend waits for a clearer frame. If the model needs more evidence,
+   it retries once with up to three distinct frames. It asks for another
+   angle when those frames are still insufficient.
+2. Open Scanner. Put all four corners in frame against a contrasting surface.
+   Tap **+** or enable **Auto-capture**. Review the corrected pages, uncheck
+   any page to omit it, and choose **Save searchable PDF**. Ask “What does this
+   PDF say about [distinctive term]?” to see the matching scan and page.
+3. Say “Upload this PDF to Drive.” Open **Review delivery** and approve the
+   draft. Wait for **Delivered**, then ask “Get the Drive link.” To send the
+   PDF, say or type “Send this PDF on Telegram to @channelname” or enter the
+   numeric chat ID. Telegram also requires its own approval.
+4. In Tools, compare a question across the SQLite FTS5 guide and the Python
+   sqlite3 documentation. Expand **Source passages** to see what supports
+   the answer. In Calls, draft a demo call and approve it. In Maps, enter an
+   origin and destination and enable route estimates. Driving traffic can be
+   selected when a Google Routes key is configured.
+5. In Translate, use the tablet microphone for an English or Hindi turn.
+   The camera view displays the translated caption after the turn. To show
+   subtitles during playback, select a short MP4, MOV, or WebM clip with
+   speech. This processes the first 30 seconds and accepts up to 16 MB.
+6. Say “Remind me to prepare the demo on Friday at 5 pm,” or “Create a
+   routine called Demo Prep to open the scanner.” Answer any follow-up,
+   then open Automations to inspect or run the routine.
+
+The vision service selects frames locally and keeps recent camera evidence
+in memory. A voice question uses the frame window available when its recording
+reaches the backend, before transcription. The privacy switch clears the
+window and invalidates in-flight results. The tested local model is SmolVLM2.
+Benchmark a quantized Qwen3.5-4B on the RTX PC before choosing it for the
+presentation. Compare single-frame answers against adaptive capture on the
+same questions, including blur, rapid movement, and missing evidence.
+[ReQuest](https://arxiv.org/abs/2607.01737) · [StreamClarify](https://arxiv.org/abs/2611.01263) · [Qwen3.5-4B GGUF](https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF)
+
+The scanner detects page contours, corrects the perspective, and normalizes
+uneven lighting. OCRia-nano-1 powers structured English extraction and
+searchable PDF export. Each English page uses the same recognized text in
+the PDF layer and the memory index. Tesseract covers fallback pages and Hindi.
+SQLite FTS5 indexes the page text and retrieves source passages without
+calling a model or reopening the PDF. Existing searchable PDFs are indexed
+from their text layers. Evaluate OCR and retrieval on actual demo printouts
+before making accuracy or latency comparisons.
+[OCRia model card](https://huggingface.co/llamaindex/OCRia-nano-1) · [SQLite FTS5](https://www.sqlite.org/fts5.html)
+
+## Interruptible conversation
+
+1. Open Assistant and tap **Local conversation**. Use a headset or the device's
+   echo cancellation. **Talk for 5 seconds** is also available for a single turn.
+2. With at least two saved scans, say “Upload this PDF to Drive.” Check the
+   displayed scan order. While the assistant is speaking, say “Use the second
+   scan.” The local microphone detector stops playback and sends the new turn
+   to the configured Whisper model. Wait until the approval shows the new
+   scan number, then tap **Approve and upload**.
+3. Enable **Announce updates** during a conversation to hear confirmed Drive
+   uploads or due reminders. Activity retains those events after the session.
+   Ending the conversation, disconnecting, or pausing privacy stops the mic.
+4. Edit language and style under **Saved preferences**. The supported cloud
+   preference keys are `spoken_language` (`English`, `Hindi`, or `Hinglish`)
+   and `reply_style` (`concise`, `warm`, or `detailed`).
+
+Every approval specifies both a scan ID and the revision shown on screen.
+Revising the request invalidates the prior revision. A cloud voice model can
+propose or revise a draft. The authenticated UI records the user's approval.
+The delivery worker publishes an announcement only after Drive returns success.
+
+### Optional cloud duplex voice
+
+On the backend host, install `requirements-livevoice.txt` into the backend
+environment. Set `GIG_LIVE_ENABLED=1` and provide an `OPENAI_API_KEY` with
+GPT-Live access through the service environment. The default model is
+`gpt-live-1.1`, overridable with `GIG_LIVE_MODEL`. Restart the backend.
+The **Cloud voice** button explicitly starts a session that sends microphone
+audio to the provider. The Pi's camera feed and local tool execution stay on
+the backend. Session audio storage is disabled in the API request. WebRTC media
+uses same-LAN host candidates, so the tablet must reach the backend directly.
+[Pipecat GPT-Live integration](https://docs.pipecat.ai/api-reference/server/services/s2s/openai-live)
+
+On a Linux RTX host, install `ffmpeg`, `whisper-cli` and `espeak-ng` for
+the local voice fallback. Use the Pi SSH destination and identity file with
+`gig.preview` for camera ingest. Bind the tablet HTTPS listener to the RTX
+PC's LAN address with a certificate the tablet trusts, and use that address
+in the companion's connection settings.
+
+The HUD shows reply and interruption timings. Local timings come from browser
+playback and speech detection. Cloud timings come from server audio events.
+For a ten-minute comparison, record English and Hinglish turns, interruptions,
+wrong-scan attempts, and timing near the start and end. Use the same script
+and audio setup for both engines.
+
+### FastMCP and Letta
+
+Install `requirements-agent-tools.txt` into a separate Python environment
+and run `python -m gig.agent_tools` as a stdio server from the repository.
+Set `GIG_LIBRARY` to the same SQLite file as the Hey GIG service if using
+a custom path. The standalone tools read cited scans, reminders, and
+explicit preferences. Approval decisions stay inside Hey GIG.
+
+For a local Letta deployment, run Letta on the backend host and create a
+dedicated memory block. Set `GIG_LETTA_URL` to its loopback origin and
+`GIG_LETTA_BLOCK_ID` to the dedicated block ID. Set `GIG_LETTA_API_KEY` if
+your local service uses authentication. Hey GIG mirrors explicit preferences
+to that block and retains SQLite as the authoritative store.
+[Letta self-hosting](https://docs.letta.com/v1-sdk/docker)

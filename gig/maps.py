@@ -31,7 +31,13 @@ def _place(value, label):
     return value
 
 
-def _route(origin, destination, mode, key):
+def _duration_seconds(duration):
+    if not isinstance(duration, str) or not re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,9})?s', duration):
+        raise ValueError('Invalid route duration')
+    return float(duration[:-1])
+
+
+def _route(origin, destination, mode, key, *, steps=False, traffic=False):
     payload = {
         'origin': {'address': origin},
         'destination': {'address': destination},
@@ -42,6 +48,14 @@ def _route(origin, destination, mode, key):
         'X-Goog-Api-Key': key,
         'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration',
     }
+    if steps:
+        payload['languageCode'] = 'en-IN'
+        headers['X-Goog-FieldMask'] += ',routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters'
+    if steps or traffic or mode in ('walking', 'bicycling'):
+        headers['X-Goog-FieldMask'] += ',routes.warnings'
+    if traffic:
+        payload['routingPreference'] = 'TRAFFIC_AWARE'
+        headers['X-Goog-FieldMask'] += ',routes.staticDuration,fallbackInfo.routingMode'
     connection = http.client.HTTPSConnection(ROUTES_HOST, timeout=12)
     try:
         connection.request('POST', ROUTES_PATH, body=json.dumps(payload).encode(), headers=headers)
@@ -58,11 +72,32 @@ def _route(origin, destination, mode, key):
             return None
         route = routes[0]
         meters = route.get('distanceMeters', 0)
-        duration = route.get('duration')
-        if (type(meters) is not int or meters < 0 or not isinstance(duration, str)
-                or not re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,9})?s', duration)):
+        if type(meters) is not int or meters < 0:
             raise ValueError('Invalid route estimate')
-        return meters, float(duration[:-1])
+        instructions = []
+        if steps:
+            for leg in route.get('legs', []):
+                for step in leg.get('steps', []):
+                    navigation = step.get('navigationInstruction', {})
+                    instruction = navigation.get('instructions')
+                    if isinstance(instruction, str) and instruction.strip():
+                        instructions.append({'instruction': instruction[:500],
+                                             'maneuver': navigation.get('maneuver'),
+                                             'distance_meters': step.get('distanceMeters')})
+        warnings = route.get('warnings') or []
+        route_data = {
+            'distance_meters': meters,
+            'duration_seconds': _duration_seconds(route.get('duration')),
+            'steps': instructions[:200],
+            'warnings': [warning[:500] for warning in warnings[:10] if isinstance(warning, str)],
+        }
+        if traffic:
+            fallback = (result.get('fallbackInfo') or {}).get('routingMode')
+            static_duration = route.get('staticDuration')
+            route_data.update(traffic_aware=fallback in (None, 'FALLBACK_TRAFFIC_AWARE'),
+                              static_duration_seconds=(_duration_seconds(static_duration)
+                                                       if static_duration is not None else None))
+        return route_data
     except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, IndexError,
             AttributeError) as error:
         raise MapsUnavailable('Could not read an estimate from Google Routes.') from error
@@ -70,33 +105,35 @@ def _route(origin, destination, mode, key):
         connection.close()
 
 
-def directions(origin, destination, mode='driving', *, estimate=False):
+def directions(origin, destination, mode='driving', *, estimate=False, steps=False, traffic=False):
     """Build a handoff locally and request a distance/time only when selected."""
     origin = _place(origin, 'starting point')
     destination = _place(destination, 'destination')
     if not isinstance(mode, str) or mode not in TRAVEL_MODES:
         raise ValueError('Choose driving, walking, bicycling, or transit.')
-    if type(estimate) is not bool:
+    if type(estimate) is not bool or type(steps) is not bool or type(traffic) is not bool:
         raise ValueError('Choose whether to request a route estimate.')
+    if traffic and mode != 'driving':
+        raise ValueError('Traffic-aware estimates are available for driving routes.')
     url = MAPS_URL + urlencode({'api': '1', 'origin': origin, 'destination': destination,
                                'travelmode': mode})
     if len(url) > 2048:
         raise ValueError('The Maps link is too long. Shorten the starting point or destination.')
     result = {'url': url, 'distance_meters': None, 'duration_seconds': None,
               'estimate_status': 'not_requested'}
-    if not estimate:
+    if not (estimate or steps or traffic):
         return result
     key = os.environ.get('GIG_GOOGLE_MAPS_KEY', '').strip() or read_private_value('google-routes-key')
     if not key:
-        result.update(estimate_status='unconfigured', estimate_message='Google Routes is not configured on the Mac.')
+        result.update(estimate_status='unconfigured', estimate_message='Google Routes is not configured on the backend.')
         return result
     try:
-        route = _route(origin, destination, mode, key)
+        route = _route(origin, destination, mode, key, steps=steps, traffic=traffic)
     except MapsUnavailable as error:
         result.update(estimate_status='unavailable', estimate_message=str(error))
         return result
     if route is None:
         result.update(estimate_status='no_route', estimate_message='Google Routes found no matching route.')
     else:
-        result.update(distance_meters=route[0], duration_seconds=route[1], estimate_status='available')
+        result.update(route, estimate_status='available')
     return result

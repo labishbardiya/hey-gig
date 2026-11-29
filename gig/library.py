@@ -1,5 +1,8 @@
 """Local documents, activity and share approvals."""
+import json
 import sqlite3
+import subprocess
+import unicodedata
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -12,6 +15,10 @@ CREATE TABLE IF NOT EXISTS documents (
     id INTEGER PRIMARY KEY, pages INTEGER NOT NULL, pdf BLOB NOT NULL,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS document_pages (
+    id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id),
+    page INTEGER NOT NULL, text TEXT NOT NULL, UNIQUE (document_id, page)
+);
 CREATE TABLE IF NOT EXISTS approvals (
     id INTEGER PRIMARY KEY, document_id INTEGER NOT NULL REFERENCES documents(id),
     recipient TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending'
@@ -23,11 +30,50 @@ CREATE TABLE IF NOT EXISTS reminders (
 CREATE TABLE IF NOT EXISTS routines (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, action TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY, question TEXT NOT NULL, result TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY, message TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    source INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    document INTEGER REFERENCES documents(id),
+    delivery INTEGER,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (kind, source)
+);
 """
+
+DOCUMENT_INDEX = """
+CREATE VIRTUAL TABLE IF NOT EXISTS document_index USING fts5(
+    text, content='document_pages', content_rowid='id',
+    tokenize="unicode61 categories 'L* N* Co M*'"
+);
+CREATE TRIGGER IF NOT EXISTS index_document_page AFTER INSERT ON document_pages BEGIN
+    INSERT INTO document_index (rowid, text) VALUES (new.id, new.text);
+END;
+"""
+
+DOCUMENT_STOP_WORDS = frozenset("""
+    a about all an and are at can could find for from has have how i in is it me my of on or
+    page pdf please saved scan says show tell that the this to us was were what when where which
+    who will with would you document documents latest read का की के को क्या मुझे में से यह है हैं
+""".split())
+
+
+def document_terms(question):
+    characters = [
+        char if unicodedata.category(char)[0] in 'LMN' else ' '
+        for char in unicodedata.normalize('NFKC', question[:500]).casefold()
+    ]
+    return list(dict.fromkeys(term for term in ''.join(characters).split()
+                              if term not in DOCUMENT_STOP_WORDS))[:16]
 
 
 class Library:
@@ -37,6 +83,14 @@ class Library:
         self.path.touch(mode=0o600, exist_ok=True)
         with self.connect() as db:
             db.executescript(SCHEMA)
+            try:
+                db.executescript(DOCUMENT_INDEX)
+            except sqlite3.OperationalError as error:
+                if str(error) != 'no such module: fts5':
+                    raise
+                self.document_fts = False
+            else:
+                self.document_fts = True
 
     @contextmanager
     def connect(self):
@@ -45,16 +99,94 @@ class Library:
             db.execute('PRAGMA foreign_keys = ON')
             yield db
 
-    def add_document(self, pdf, pages):
+    def add_document(self, pdf, pages, *, page_texts=None):
+        if page_texts is not None and len(page_texts) != pages:
+            raise ValueError('OCR text must have one entry per PDF page.')
         with self.connect() as db:
             document = db.execute('INSERT INTO documents (pages, pdf) VALUES (?, ?)', (pages, pdf)).lastrowid
+            if page_texts is not None:
+                self._index_document_pages(db, document, page_texts)
             self.event(db, f'Saved document {document} with {pages} pages')
             return document
+
+    @staticmethod
+    def _index_document_pages(db, document, page_texts):
+        db.executemany('INSERT OR IGNORE INTO document_pages (document_id, page, text) VALUES (?, ?, ?)',
+                       ((document, page, unicodedata.normalize('NFKC', text).strip())
+                        for page, text in enumerate(page_texts, 1)))
 
     def document(self, document_id):
         with self.connect() as db:
             row = db.execute('SELECT pdf FROM documents WHERE id = ?', (document_id,)).fetchone()
             return row['pdf'] if row else None
+
+    def index_existing_documents(self):
+        """Backfill text layers one document at a time without blocking requests."""
+        with self.connect() as db:
+            pending = db.execute("""
+                SELECT id, pages FROM documents WHERE NOT EXISTS
+                    (SELECT 1 FROM document_pages WHERE document_id = documents.id)
+                ORDER BY id DESC
+            """).fetchall()
+        for document in pending:
+            pdf = self.document(document['id'])
+            if pdf is None:
+                continue
+            try:
+                result = subprocess.run(['pdftotext', '-', '-'], input=pdf,
+                                        capture_output=True, check=True, timeout=15)
+            except FileNotFoundError:
+                return
+            except (OSError, subprocess.SubprocessError):
+                continue
+            texts = result.stdout.decode('utf-8', errors='replace').split('\f')
+            if len(texts) < document['pages']:
+                continue
+            with self.connect() as db:
+                self._index_document_pages(db, document['id'], texts[:document['pages']])
+
+    def search_document_memory(self, question, document_id=None, limit=4):
+        terms = document_terms(question)
+        if not terms:
+            return []
+        limit = max(1, min(limit, 10))
+        match = ' OR '.join(f'"{term}"' for term in terms)
+        with self.connect() as db:
+            if not self.document_fts:
+                return self._search_document_pages(db, terms, document_id, limit)
+            return [dict(row) for row in db.execute("""
+                SELECT p.document_id AS document, p.page,
+                       snippet(document_index, 0, '', '', ' … ', 36) AS text
+                FROM document_index JOIN document_pages p ON p.id = document_index.rowid
+                WHERE document_index MATCH ? AND (? IS NULL OR p.document_id = ?)
+                ORDER BY rank, p.document_id DESC, p.page LIMIT ?
+            """, (match, document_id, document_id, limit))]
+
+    @staticmethod
+    def _search_document_pages(db, terms, document, limit):
+        """Keep small libraries searchable on SQLite builds without FTS5."""
+        matches = []
+        rows = db.execute("""
+            SELECT document_id AS document, page, text FROM document_pages
+            WHERE (? IS NULL OR document_id = ?) ORDER BY document_id DESC, page
+            LIMIT 200
+        """, (document, document))
+        for row in rows:
+            text = row['text']
+            positions = [text.casefold().find(term) for term in terms]
+            hits = [position for position in positions if position >= 0]
+            if hits:
+                start = max(0, min(hits) - 70)
+                matches.append((len(hits), {**dict(row), 'text': text[start:start + 420]}))
+        return [row for _, row in sorted(matches, key=lambda match: -match[0])[:limit]]
+
+    def document_preview(self, document_id, limit=4):
+        """Return the first indexed pages when intentionally describing a specific PDF."""
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT document_id AS document, page, substr(text, 1, 420) AS text
+                FROM document_pages WHERE document_id = ? AND text <> '' ORDER BY page LIMIT ?
+            """, (document_id, max(1, min(limit, 10))))]
 
     def snapshot(self):
         with self.connect() as db:
@@ -70,9 +202,39 @@ class Library:
                     'SELECT * FROM activity ORDER BY id DESC LIMIT 100')],
             }
 
+    def save_evidence(self, question, result):
+        with self.connect() as db:
+            db.execute('INSERT INTO evidence (question, result) VALUES (?, ?)', (question, json.dumps(result)))
+            self.event(db, 'Research saved: ' + (question or 'Public sources'))
+
+    def recent_evidence(self):
+        with self.connect() as db:
+            return [{'question': row['question'], 'created': row['created'], **json.loads(row['result'])}
+                    for row in db.execute('SELECT question,result,created FROM evidence ORDER BY id DESC LIMIT 40')]
+
     @staticmethod
     def event(db, message):
         db.execute('INSERT INTO activity (message) VALUES (?)', (message,))
+
+    @staticmethod
+    def enqueue_event(db, kind, source, title, *, document=None, delivery=None):
+        db.execute("""
+            INSERT INTO events (kind, source, title, document, delivery)
+            VALUES (?, ?, ?, ?, ?) ON CONFLICT (kind, source) DO NOTHING
+        """, (kind, source, title, document, delivery))
+
+    def events(self, after=0, limit=30):
+        if type(after) is not int or not 0 <= after < 2**63 or type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError('Choose a valid event cursor and page size.')
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT id, kind, title, document, delivery, created
+                FROM events WHERE id > ? ORDER BY id LIMIT ?
+            """, (after, limit))]
+
+    def event_cursor(self):
+        with self.connect() as db:
+            return db.execute('SELECT COALESCE(MAX(id), 0) FROM events').fetchone()[0]
 
     def request_share(self, document_id, recipient):
         if type(document_id) is not int or not isinstance(recipient, str) or not 1 <= len(recipient.strip()) <= 200:
@@ -129,10 +291,11 @@ class Library:
     def deliver_reminders(self):
         now = datetime.now(timezone.utc).isoformat()
         with self.connect() as db:
-            due = db.execute("UPDATE reminders SET state = 'due' WHERE state = 'scheduled' AND due <= ? RETURNING title",
+            due = db.execute("UPDATE reminders SET state = 'due' WHERE state = 'scheduled' AND due <= ? RETURNING id, title",
                              (now,)).fetchall()
             for row in due:
                 self.event(db, f'Reminder due: {row["title"]}')
+                self.enqueue_event(db, 'reminder_due', row['id'], row['title'])
 
     @staticmethod
     def label(value):
@@ -142,10 +305,13 @@ class Library:
 
     def add_routine(self, name, action):
         name = self.label(name)
-        if action not in ('scan', 'privacy'):
+        actions = [action] if isinstance(action, str) else action
+        if (not isinstance(actions, list) or not 1 <= len(actions) <= 2
+                or any(item not in ('scan', 'privacy', 'library', 'reminders', 'translation', 'maps') for item in actions)
+                or (len(actions) == 2 and (actions[0] != 'privacy' or actions[1] == 'privacy'))):
             raise ValueError('Choose an available local action.')
         with self.connect() as db:
-            db.execute('INSERT INTO routines (name, action) VALUES (?, ?)', (name, action))
+            db.execute('INSERT INTO routines (name, action) VALUES (?, ?)', (name, ','.join(actions)))
             self.event(db, f'Routine saved: {name}')
 
     def run_routine(self, identifier):

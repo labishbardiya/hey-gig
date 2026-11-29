@@ -1,10 +1,15 @@
 import base64
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest.mock import patch
 
-from gig.vision import VisionUnavailable, answer_frame
+from gig.vision import (
+    Frame, FrameHistory, VisionPrivacyChanged, VisionUnavailable, _Evidence,
+    answer_frame, answer_live, is_camera_question, pick_live_frame,
+)
 
 
 JPEG = b'\xff\xd8test frame\xff\xd9'
@@ -57,3 +62,86 @@ class VisionTests(unittest.TestCase):
         with self.assertRaises(VisionUnavailable):
             answer_frame(JPEG, 'What is this?', port=self.server.server_port)
         self.assertEqual(len(self.requests), 1)
+
+
+class LiveVisionTests(unittest.TestCase):
+    def setUp(self):
+        self.now = time.monotonic()
+        self.first = Frame(self.now - .3, JPEG)
+        self.second = Frame(self.now, JPEG.replace(b'test', b'next'))
+        self.blur = Frame(self.now - .15, JPEG.replace(b'test', b'blur'))
+        self.metric = lambda frame: {
+            self.first: _Evidence(self.first, 1.4, (40,) * 16),
+            self.second: _Evidence(self.second, 1.6, (85,) * 16),
+        }.get(frame)
+
+    def test_history_is_bounded_and_cleared(self):
+        history = FrameHistory()
+        history.add('reading', self.now - 7, JPEG)
+        for index in range(30):
+            history.add('reading', self.now - .4 + index / 100, JPEG + bytes([index]))
+        history.add('scene', self.now, JPEG)
+        self.assertEqual(len(history.recent('reading')), 12)
+        self.assertEqual(len(history.recent('scene')), 1)
+        history.clear()
+        self.assertEqual(history.recent('reading'), ())
+
+    def test_clear_frame_uses_one_model_call(self):
+        with patch('gig.vision._assess', side_effect=self.metric), patch(
+            'gig.vision._answer_evidence', return_value='ANSWER: A red mug.',
+        ) as model:
+            result = answer_live('What is this?', lambda: [self.first])
+        self.assertEqual(result['answer'], 'A red mug.')
+        self.assertEqual(result['frames_used'], 1)
+        self.assertFalse(result['recaptured'])
+        self.assertEqual(model.call_count, 1)
+
+    def test_bad_latest_frame_waits_for_clearer_view(self):
+        samples = iter([[self.first, self.blur], [self.first, self.blur, self.second]])
+        with patch('gig.vision._assess', side_effect=self.metric), patch(
+            'gig.vision._answer_evidence', return_value='ANSWER: A green book.',
+        ) as model:
+            result = answer_live('What is this?', lambda: next(samples))
+        self.assertEqual(result['status'], 'answered')
+        self.assertTrue(result['recaptured'])
+        self.assertEqual(model.call_args.args[0], [self.second])
+
+    def test_uncertainty_retries_with_distinct_frames_once(self):
+        samples = iter([[self.first], [self.first, self.second]])
+        with patch('gig.vision._assess', side_effect=self.metric), patch(
+            'gig.vision._answer_evidence', side_effect=['NEED_MORE:', 'ANSWER: A green book.'],
+        ) as model:
+            result = answer_live('What is this?', lambda: next(samples))
+        self.assertEqual(result['frames_used'], 2)
+        self.assertTrue(result['recaptured'])
+        self.assertEqual([call.args[0] for call in model.call_args_list],
+                         [[self.first], [self.first, self.second]])
+
+    def test_bad_views_abstain_without_model_call(self):
+        with patch('gig.vision.RECAPTURE_SECONDS', 0), patch(
+            'gig.vision._assess', side_effect=self.metric,
+        ), patch('gig.vision._answer_evidence') as model:
+            result = answer_live('What is this?', lambda: [self.first, self.blur])
+            self.assertIsNone(pick_live_frame(lambda: [self.first, self.blur]))
+        self.assertEqual(result['status'], 'needs_view')
+        self.assertEqual(result['frames_used'], 0)
+        model.assert_not_called()
+
+    def test_privacy_change_discards_model_answer(self):
+        active = True
+
+        def model(*_):
+            nonlocal active
+            active = False
+            return 'ANSWER: This answer must never be delivered.'
+
+        with patch('gig.vision._assess', side_effect=self.metric), patch(
+            'gig.vision._answer_evidence', side_effect=model,
+        ), self.assertRaises(VisionPrivacyChanged):
+            answer_live('What is this?', lambda: [self.first], privacy_ok=lambda: active)
+
+    def test_camera_routing_keeps_document_and_action_commands_separate(self):
+        for command in ('What am I looking at?', 'Can you read this sign?', 'Ask the camera what color it is'):
+            self.assertTrue(is_camera_question(command), command)
+        for command in ('What is this PDF about?', 'Send this to Telegram', 'Remind me to check the camera'):
+            self.assertFalse(is_camera_question(command), command)

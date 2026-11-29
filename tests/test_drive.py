@@ -2,10 +2,20 @@ import json
 import unittest
 from unittest.mock import MagicMock, patch
 
-from gig.drive import DriveUploadError, upload_pdf
+from gig.drive import DriveUploadError, drive_access_token, upload_pdf
 
 
 class DriveTests(unittest.TestCase):
+    def test_access_token_is_renewed_when_cached_token_nears_expiry(self):
+        with patch('gig.drive._refresh_credentials', return_value=('client', 'secret', 'refresh')), \
+                patch('gig.drive._cached_token', None), \
+                patch('gig.drive.time.monotonic', side_effect=[0, 30, 3541]), \
+                patch('gig.drive._fetch_token', side_effect=[('first', 3600), ('renewed', 3600)]) as fetch:
+            self.assertEqual(drive_access_token(), 'first')
+            self.assertEqual(drive_access_token(), 'first')
+            self.assertEqual(drive_access_token(), 'renewed')
+            self.assertEqual(fetch.call_count, 2)
+
     def test_upload_uses_metadata_and_pdf_then_returns_web_link(self):
         pdf = b'%PDF-1.7\nfixture'
         location = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=fixture'

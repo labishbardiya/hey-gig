@@ -28,6 +28,7 @@ class MapsTests(unittest.TestCase):
 
     def test_estimate_without_key_preserves_link(self):
         with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': ''}), \
+                patch('gig.maps.read_private_value', return_value=''), \
                 patch('gig.maps.http.client.HTTPSConnection') as connect:
             result = directions('Station', 'Museum', estimate=True)
         self.assertEqual(result['estimate_status'], 'unconfigured')
@@ -54,6 +55,21 @@ class MapsTests(unittest.TestCase):
                                                      'travelMode': 'TRANSIT'})
         connection.close.assert_called_once()
 
+    def test_optional_steps_are_returned_in_order(self):
+        with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': 'fixture'}), \
+                patch('gig.maps.http.client.HTTPSConnection') as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({'routes': [{'duration': '15s', 'legs': [
+                {'steps': [{'navigationInstruction': {'instructions': 'Head north'}},
+                           {'navigationInstruction': {'instructions': 'Turn left'}, 'distanceMeters': 10}]}]}]}).encode()
+            result = directions('Station', 'Museum', steps=True)
+        self.assertEqual([step['instruction'] for step in result['steps']], ['Head north', 'Turn left'])
+        self.assertIn('routes.legs.steps.navigationInstruction',
+                      connection.request.call_args.kwargs['headers']['X-Goog-FieldMask'])
+        self.assertEqual(json.loads(connection.request.call_args.kwargs['body'])['languageCode'], 'en-IN')
+
     def test_estimate_failures_leave_google_handoff_available(self):
         with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': 'fixture'}), \
                 patch('gig.maps.http.client.HTTPSConnection') as connect:
@@ -66,3 +82,28 @@ class MapsTests(unittest.TestCase):
                     self.assertEqual(result['estimate_status'], expected)
                     self.assertIn('destination=Museum', result['url'])
                     self.assertIsNone(result['distance_meters'])
+
+    def test_traffic_opt_in_has_explicit_fallback_and_warnings(self):
+        with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': 'fixture'}), \
+                patch('gig.maps.http.client.HTTPSConnection') as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({
+                'routes': [{'distanceMeters': 2400, 'duration': '842.5s', 'staticDuration': '840s',
+                            'warnings': ['Road work ahead']}],
+            }).encode()
+            result = directions('Station', 'Museum', traffic=True)
+            self.assertTrue(result['traffic_aware'])
+            self.assertEqual(result['static_duration_seconds'], 840)
+            self.assertEqual(result['warnings'], ['Road work ahead'])
+            response.read.return_value = json.dumps({
+                'routes': [{'distanceMeters': 2400, 'duration': '840s', 'staticDuration': '840s'}],
+                'fallbackInfo': {'routingMode': 'FALLBACK_TRAFFIC_UNAWARE'},
+            }).encode()
+            self.assertFalse(directions('Station', 'Museum', traffic=True)['traffic_aware'])
+            kwargs = connection.request.call_args.kwargs
+            self.assertEqual(json.loads(kwargs['body'])['routingPreference'], 'TRAFFIC_AWARE')
+            self.assertIn('fallbackInfo.routingMode', kwargs['headers']['X-Goog-FieldMask'])
+        with self.assertRaises(ValueError):
+            directions('Station', 'Museum', 'walking', traffic=True)

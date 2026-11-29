@@ -2,14 +2,72 @@ import json
 import tempfile
 import threading
 import unittest
+from urllib.error import HTTPError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 from gig.calls import Calls, CallProvider
 from gig.library import Library
 
 
 class CallTests(unittest.TestCase):
+    def test_cancellation_uses_response_snapshot_and_normalizes_provider_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = CallProvider('fixture')
+            calls = Calls(Library(Path(tmp) / 'library.sqlite3'), candidate)
+            calls.draft({'mode': 'live', 'recipient': 'Fixture', 'phone': '+12025550123', 'task': 'Say hello'})
+            calls.act({'id': 1, 'action': 'approve'})
+            with patch.object(candidate, 'create', return_value={
+                'id': 'fixture', 'status': 'queued', 'result_status': 'pending',
+            }):
+                calls.step(now=1)
+            self.assertTrue(calls.snapshot()['calls'][0]['can_cancel'])
+            calls.act({'id': 1, 'action': 'cancel'})
+            with patch.object(candidate, 'cancel', return_value={
+                'id': 'fixture', 'status': 'canceled', 'result_status': 'not_applicable',
+            }) as cancel, patch.object(candidate, 'read') as read:
+                calls.step(now=2)
+            cancel.assert_called_once_with('fixture')
+            read.assert_not_called()
+            call = calls.snapshot()['calls'][0]
+            self.assertEqual(call['status'], 'cancelled')
+            self.assertFalse(call['can_cancel'])
+            self.assertFalse(call['cancel_requested'])
+
+    def test_provider_refusal_returns_current_state_and_disables_cancellation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            candidate = CallProvider('fixture')
+            calls = Calls(Library(Path(tmp) / 'library.sqlite3'), candidate)
+            calls.draft({'mode': 'live', 'recipient': 'Fixture', 'phone': '+12025550123', 'task': 'Say hello'})
+            calls.act({'id': 1, 'action': 'approve'})
+            with patch.object(candidate, 'create', return_value={
+                'id': 'fixture', 'status': 'queued', 'result_status': 'pending',
+            }):
+                calls.step(now=1)
+            calls.act({'id': 1, 'action': 'cancel'})
+            rejection = HTTPError('http://example.test/v2/calls/fixture/cancel', 409, '', {}, None)
+            with patch.object(candidate, 'cancel', side_effect=rejection), patch.object(candidate, 'read', return_value={
+                'id': 'fixture', 'status': 'in_progress', 'result_status': 'pending',
+            }):
+                calls.step(now=2)
+            call = calls.snapshot()['calls'][0]
+            self.assertEqual(call['status'], 'in_progress')
+            self.assertIn('could not cancel', call['error'])
+            self.assertFalse(call['can_cancel'])
+            with self.assertRaises(ValueError):
+                calls.act({'id': 1, 'action': 'cancel'})
+
+    def test_create_retries_timeout_with_identical_request(self):
+        provider = CallProvider('fixture')
+        call = {'phone': '+12025550123', 'task': 'Say hello', 'request_key': 'approved-call'}
+        with patch.object(provider, 'request', side_effect=[TimeoutError(), {'id': 'accepted'}]) as request:
+            self.assertEqual(provider.create(call), {'id': 'accepted'})
+        first, second = request.call_args_list
+        self.assertEqual(first, second)
+        self.assertEqual(first.args[2], 'approved-call')
+        self.assertEqual(first.kwargs['timeout'], 30)
+
     def test_v2_contract_approval_and_status_after_restart(self):
         requests = []
 

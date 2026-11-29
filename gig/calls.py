@@ -10,6 +10,10 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+CALL_STATUSES = {'queued', 'accepted', 'preparing', 'in_progress', 'completed', 'failed', 'cancelled'}
+RESULT_STATUSES = {'pending', 'available', 'unavailable', 'not_applicable'}
+CANCELLABLE_PROVIDER_STATES = ('queued', 'accepted', 'preparing')
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS calls (
   id INTEGER PRIMARY KEY, recipient TEXT NOT NULL, phone TEXT NOT NULL,
@@ -33,7 +37,7 @@ class CallProvider:
         self.base = base.rstrip('/')
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def request(self, path, data=None, key=None):
+    def request(self, path, data=None, key=None, *, timeout=10):
         headers = {'Authorization': 'Bearer ' + self.key, 'Accept': 'application/json'}
         if data is not None:
             headers['Content-Type'] = 'application/json'
@@ -41,20 +45,31 @@ class CallProvider:
             headers['Idempotency-Key'] = key
         request = urllib.request.Request(self.base + path, headers=headers,
                                         data=json.dumps(data).encode() if data is not None else None)
-        with self.opener.open(request, timeout=10) as response:
+        with self.opener.open(request, timeout=timeout) as response:
             result = json.loads(response.read(1_000_000))
         if not isinstance(result, dict):
             raise ValueError('Invalid CALL-E response')
         return result
 
     def create(self, call):
-        return self.request('/v2/calls', {
+        payload = {
             'phone': call['phone'],
             'task': call['task'],
             'result_schema': {'type': 'object', 'additionalProperties': False,
-                              'properties': {'summary': {'type': 'string'}}, 'required': ['summary']},
+                              'properties': {'summary': {
+                                  'type': 'string',
+                                  'description': 'Summarize only what the recipient confirmed. Say if the question was unanswered.',
+                              }}, 'required': ['summary']},
             'metadata': {'workflow_run_id': call['request_key']},
-        }, call['request_key'])
+        }
+        try:
+            return self.request('/v2/calls', payload, call['request_key'], timeout=30)
+        except OSError as error:
+            cause = getattr(error, 'reason', error)
+            if not isinstance(cause, TimeoutError):
+                raise
+            # The provider may have accepted the first request before the timeout.
+            return self.request('/v2/calls', payload, call['request_key'], timeout=30)
 
     def read(self, identifier):
         return self.request('/v2/calls/' + urllib.parse.quote(identifier, safe=''))
@@ -92,11 +107,20 @@ class Calls:
     def snapshot(self):
         with self.library.connect() as db:
             rows = db.execute('SELECT * FROM calls ORDER BY id DESC LIMIT 100').fetchall()
-        return {'live_available': self.provider is not None, 'calls': [
-            {k: row[k] for k in ('id', 'recipient', 'phone', 'task', 'mode', 'status',
-                                 'provider_id', 'billing_id', 'outcome', 'result_status', 'summary',
-                                 'transcript', 'error', 'cancel_requested')}
-            for row in rows]}
+        calls = []
+        for row in rows:
+            call = {k: row[k] for k in ('id', 'recipient', 'phone', 'task', 'mode', 'status',
+                                        'provider_id', 'billing_id', 'outcome', 'result_status', 'summary',
+                                        'transcript', 'error', 'cancel_requested')}
+            if call['status'] == 'canceled':
+                call['status'] = 'cancelled'
+            call['can_cancel'] = not call['cancel_requested'] and (
+                (call['status'] == 'queued' and not call['provider_id'])
+                or (bool(call['provider_id']) and call['result_status'] == 'pending'
+                    and call['status'] in CANCELLABLE_PROVIDER_STATES
+                    and (call['mode'] == 'demo' or self.provider is not None)))
+            calls.append(call)
+        return {'live_available': self.provider is not None, 'calls': calls}
 
     def draft(self, data):
         recipient = self.library.label(data.get('recipient'))
@@ -108,7 +132,7 @@ class Calls:
             raise ValueError('Choose demo or live.')
         phone = data.get('phone') if mode == 'live' else ''
         if mode == 'live' and not self.provider:
-            raise ValueError('Live CALL-E is unavailable. Use Demo or configure the Mac backend.')
+            raise ValueError('Live CALL-E is unavailable. Use Demo or configure the backend.')
         if mode == 'live' and (not isinstance(phone, str) or not re.fullmatch(r'\+[1-9][0-9]{7,14}', phone)):
             raise ValueError('Use an international number, including the + and country code.')
         with self.library.connect() as db:
@@ -135,8 +159,9 @@ class Calls:
                     state = 'cancellation requested'
                     row = db.execute("""UPDATE calls SET cancel_requested=1, next_check=0
                         WHERE id=? AND provider_id IS NOT NULL AND cancel_requested=0 AND result_status='pending'
-                        AND status NOT IN ('completed','failed','cancelled') AND (mode='demo' OR ?)
-                        RETURNING id""", (identifier, int(self.provider is not None))).fetchone()
+                        AND status IN (?,?,?) AND (mode='demo' OR ?)
+                        RETURNING id""", (identifier, *CANCELLABLE_PROVIDER_STATES,
+                                           int(self.provider is not None))).fetchone()
                 else:
                     state = 'cancelled'
             else:
@@ -151,7 +176,7 @@ class Calls:
             row = db.execute("""SELECT * FROM calls WHERE next_check<=?
                 AND (mode='demo' OR ?) AND ((status='queued' AND provider_id IS NULL) OR
                 (provider_id IS NOT NULL AND (result_status='pending' OR cancel_requested=1)))
-                ORDER BY (status='queued') DESC, next_check, id LIMIT 1""",
+                ORDER BY (status='queued' AND provider_id IS NULL) DESC, next_check, id LIMIT 1""",
                 (now, int(self.provider is not None))).fetchone()
             if row is None:
                 return
@@ -162,20 +187,26 @@ class Calls:
                     return
         creating = row['status'] == 'queued' and row['provider_id'] is None
         cancelling = bool(row['cancel_requested'])
+        cancel_refused = False
         try:
             if row['mode'] == 'demo':
                 result = self.simulate(row)
             elif creating:
                 result = self.provider.create(row)
             elif cancelling:
-                self.provider.cancel(row['provider_id'])
-                result = self.provider.read(row['provider_id'])
+                try:
+                    result = self.provider.cancel(row['provider_id'])
+                except urllib.error.HTTPError as error:
+                    if error.code != 409:
+                        raise
+                    result = self.provider.read(row['provider_id'])
+                    cancel_refused = result.get('status') not in ('canceled', 'cancelled')
             else:
                 result = self.provider.read(row['provider_id'])
             identifier = result.get('id') if creating else row['provider_id']
             if not isinstance(identifier, str) or not identifier:
                 raise ValueError('CALL-E did not return a resource ID')
-            self.save_result(row, identifier, result, now)
+            self.save_result(row, identifier, result, now, cancel_refused=cancel_refused)
         except (OSError, ValueError, TypeError) as error:
             code = getattr(error, 'code', None)
             definitive = code in (400, 401, 402, 403, 422)
@@ -188,8 +219,10 @@ class Calls:
             else:
                 message = 'Status check failed. The backend will retry.'
             with self.library.connect() as db:
-                db.execute('UPDATE calls SET status=?, error=?, next_check=?, cancel_requested=0 WHERE id=?',
-                           (status, message, now + 15, row['id']))
+                db.execute("""UPDATE calls SET status=?, error=?,
+                    next_check=CASE WHEN cancel_requested=1 AND NOT ? THEN 0 ELSE ? END,
+                    cancel_requested=CASE WHEN ? THEN 0 ELSE cancel_requested END WHERE id=?""",
+                    (status, message, cancelling, now + 15, cancelling, row['id']))
                 if creating or cancelling:
                     self.library.event(db, f'Call {row["id"]}: {message}')
 
@@ -205,9 +238,13 @@ class Calls:
                 'result': {'summary': 'Demo completed. No telephone call was placed.'},
                 'transcript': [{'speaker': 'assistant', 'text': 'This is a simulated call.'}]}
 
-    def save_result(self, row, identifier, result, now):
-        status = str(result.get('status') or row['status'])[:80]
-        ready = str(result.get('result_status') or 'pending')[:80]
+    def save_result(self, row, identifier, result, now, *, cancel_refused=False):
+        status = result['status'] if 'status' in result else row['status']
+        if status == 'canceled':
+            status = 'cancelled'
+        ready = result.get('result_status') or row['result_status'] or 'pending'
+        if status not in CALL_STATUSES or ready not in RESULT_STATUSES:
+            raise ValueError('Invalid CALL-E state')
         fields = result.get('result')
         summary = str(fields.get('summary') or '')[:4000] if isinstance(fields, dict) else None
         transcript = result.get('transcript')
@@ -217,14 +254,26 @@ class Calls:
                 if isinstance(entry, dict):
                     lines.append(f'{str(entry.get("speaker", ""))[:40]}: {str(entry.get("text", ""))[:2000]}')
         delay = 8 if row['mode'] == 'live' else 4
+        provider_error = None
+        if result.get('error'):
+            provider_error = 'CALL-E reported an error.'
+        elif cancel_refused:
+            provider_error = 'CALL-E could not cancel this call before dialing.'
+        cancellation_possible = ready == 'pending' and status in CANCELLABLE_PROVIDER_STATES
+        keep_cancel = cancellation_possible and not row['cancel_requested']
         with self.library.connect() as db:
             db.execute("""UPDATE calls SET provider_id=?, billing_id=?, status=?, outcome=?, result_status=?,
-                summary=?, transcript=?, error=?,
-                cancel_requested=CASE WHEN ? OR ? != 'pending' THEN 0 ELSE cancel_requested END,
-                next_check=? WHERE id=?""",
+                summary=?, transcript=?, error=COALESCE(?, CASE WHEN cancel_requested=1 AND NOT ?
+                    AND NOT ? THEN 'The call progressed before cancellation could be sent.' END),
+                next_check=CASE WHEN cancel_requested=1 AND ? THEN 0 ELSE ? END,
+                cancel_requested=CASE WHEN ? THEN cancel_requested ELSE 0 END
+                WHERE id=?""",
                 (identifier, str(result['call_id'])[:200] if result.get('call_id') else row['billing_id'],
                  status, str(result['call_outcome'])[:80] if result.get('call_outcome') else None, ready,
-                 summary, '\n'.join(lines) or None, 'CALL-E reported an error.' if result.get('error') else None,
-                 row['cancel_requested'], ready, now + delay, row['id']))
+                 summary, '\n'.join(lines) or None, provider_error,
+                 row['cancel_requested'], cancellation_possible, keep_cancel, now + delay,
+                 keep_cancel, row['id']))
             if status != row['status'] or ready != row['result_status']:
                 self.library.event(db, f'Call {row["id"]}: {status} ({ready})')
+            if cancel_refused and provider_error:
+                self.library.event(db, f'Call {row["id"]}: {provider_error}')

@@ -7,11 +7,20 @@ import unittest
 import urllib.error
 import urllib.request
 
-from gig.preview import REMOTE
+from unittest.mock import patch
+
+from gig.preview import REMOTE, supervise_sender
 from gig.server import make_server
 
 
 class PreviewTests(unittest.TestCase):
+    def test_preview_reconnects_after_disconnect_and_stops_on_interrupt(self):
+        with patch('gig.preview.run_sender', side_effect=[255, 255, KeyboardInterrupt]) as sender, \
+                patch('gig.preview.time.sleep') as wait, patch('builtins.print'):
+            self.assertEqual(supervise_sender(['ssh'], 'payload', reconnect=True), 130)
+        self.assertEqual([call.args for call in wait.call_args_list], [(1,), (2,)])
+        self.assertEqual(sender.call_count, 3)
+
     def test_remote_session_serves_both_names_and_stops_on_disconnect(self):
         # Exercise the same session protocol used over SSH, with a fake sensor
         # that continuously publishes distinguishable frames to the real receiver.

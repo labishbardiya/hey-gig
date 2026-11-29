@@ -1,7 +1,8 @@
 """Approval-gated delivery of saved documents."""
 import sqlite3
+from contextlib import nullcontext
 
-from gig.drive import drive_access_token, upload_pdf
+from gig.drive import DriveUploadError, drive_configured, upload_pdf
 from gig.messaging import send_telegram, telegram_configured, validate_chat_id, validate_whatsapp_phone, whatsapp_url
 
 SCHEMA = """
@@ -31,13 +32,13 @@ class Deliveries:
             return [dict(row) for row in db.execute(
                 'SELECT * FROM deliveries ORDER BY id DESC LIMIT 100')]
 
-    def draft(self, data):
+    def draft(self, data, *, transaction=None):
         channel = data.get('channel')
         document = data.get('document')
         if type(document) is not int or not 1 <= document < 2**63:
             raise ValueError('Choose a saved document.')
         if channel == 'drive':
-            if not drive_access_token():
+            if not drive_configured():
                 raise ValueError('Configure Google Drive on the Mac first.')
             recipient = 'Configured Google Drive account'
         elif channel == 'telegram':
@@ -48,7 +49,7 @@ class Deliveries:
             recipient = validate_whatsapp_phone(data.get('recipient'))
         else:
             raise ValueError('Choose Drive, Telegram or WhatsApp.')
-        with self.library.connect() as db:
+        with (self.library.connect() if transaction is None else nullcontext(transaction)) as db:
             source_link = None
             if channel == 'whatsapp':
                 row = db.execute("""SELECT result FROM deliveries
@@ -64,13 +65,21 @@ class Deliveries:
             except sqlite3.IntegrityError as error:
                 raise ValueError('Document does not exist.') from error
             self.library.event(db, f'Delivery {identifier}: {channel} draft awaiting approval')
+            return identifier
 
-    def decide(self, data):
+    def drive_link(self, document):
+        with self.library.connect() as db:
+            row = db.execute("""SELECT result FROM deliveries
+                WHERE document_id=? AND channel='drive' AND state='delivered'
+                ORDER BY id DESC LIMIT 1""", (document,)).fetchone()
+        return row['result'] if row else None
+
+    def decide(self, data, *, transaction=None):
         identifier, decision = data.get('id'), data.get('decision')
         if type(identifier) is not int or not 1 <= identifier < 2**63 or decision not in ('approve', 'deny'):
             raise ValueError('Choose an approval and a decision.')
         state = 'queued' if decision == 'approve' else 'denied'
-        with self.library.connect() as db:
+        with (self.library.connect() if transaction is None else nullcontext(transaction)) as db:
             count = db.execute("UPDATE deliveries SET state=? WHERE id=? AND state='pending'",
                                (state, identifier)).rowcount
             if not count:
@@ -105,7 +114,13 @@ class Deliveries:
                 result = 'Delivery could not be confirmed. Check the provider before creating another draft.'
             else:
                 state = 'failed'
-                result = 'Delivery failed. Check the provider credentials, destination, and permissions.'
+                result = (str(error) if isinstance(error, DriveUploadError)
+                          else 'Delivery failed. Check the provider credentials, destination, and permissions.')
         with self.library.connect() as db:
             db.execute('UPDATE deliveries SET state=?, result=? WHERE id=?', (state, result, row['id']))
             self.library.event(db, f'Delivery {row["id"]}: {row["channel"]} {state}')
+            if state == 'delivered':
+                destination = 'Drive' if row['channel'] == 'drive' else 'Telegram'
+                self.library.enqueue_event(db, 'delivery_confirmed', row['id'],
+                                           f'Scan {document} was delivered to {destination}.',
+                                           document=document, delivery=row['id'])

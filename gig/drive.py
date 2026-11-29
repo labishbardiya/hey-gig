@@ -3,10 +3,20 @@ import json
 import os
 import re
 import stat
+from threading import Lock
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from gig.provider_setup import read_private_value
+
+DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
+TOKEN_URL = 'https://oauth2.googleapis.com/token'
+REFRESH_FILENAME = 'google-drive-refresh-token'
+_refresh_lock = Lock()
+_cached_token = None
 
 _UPLOAD_PATH = '/upload/drive/v3/files'
 _UPLOAD_URL = f'https://www.googleapis.com{_UPLOAD_PATH}?uploadType=resumable&fields=id,webViewLink'
@@ -21,21 +31,83 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def drive_access_token():
-    token = os.environ.get('GIG_GOOGLE_DRIVE_TOKEN', '').strip()
-    if not token:
-        path = Path.home() / '.local/share/hey-gig/google-drive-token'
-        try:
-            mode = path.lstat().st_mode
-            if not stat.S_ISREG(mode) or mode & 0o077:
-                return None
-            with path.open() as file:
-                token = file.read(4097).strip()
-        except (OSError, UnicodeError):
+def _valid_token(value):
+    return (isinstance(value, str) and 0 < len(value) <= 4096 and value.isascii()
+            and not any(character.isspace() for character in value))
+
+
+def read_desktop_client():
+    path = Path.home() / '.local/share/hey-gig/google-drive-client.json'
+    try:
+        mode = path.lstat().st_mode
+        if not stat.S_ISREG(mode) or mode & 0o077:
             return None
-    if 0 < len(token) <= 4096 and token.isascii() and not any(c.isspace() for c in token):
-        return token
+        with path.open() as file:
+            client = json.loads(file.read(8193))['installed']
+        if _valid_token(client['client_id']) and _valid_token(client['client_secret']):
+            return client
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
     return None
+
+
+def _legacy_token():
+    token = os.environ.get('GIG_GOOGLE_DRIVE_TOKEN', '').strip()
+    return token if _valid_token(token) else read_private_value('google-drive-token')
+
+
+def _refresh_credentials():
+    refresh_token = read_private_value(REFRESH_FILENAME)
+    client = read_desktop_client() if refresh_token else None
+    if client:
+        return client['client_id'], client['client_secret'], refresh_token
+    return None
+
+
+def drive_configured():
+    return bool(_refresh_credentials() or _legacy_token())
+
+
+def _fetch_token(credentials):
+    client_id, client_secret, refresh_token = credentials
+    payload = {'client_id': client_id, 'client_secret': client_secret,
+               'refresh_token': refresh_token, 'grant_type': 'refresh_token'}
+    request = urllib.request.Request(TOKEN_URL, data=urllib.parse.urlencode(payload).encode())
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(request, timeout=10) as response:
+            result = json.loads(response.read(8192))
+        token = result['access_token']
+        expires = result['expires_in']
+        if not _valid_token(token) or type(expires) is not int or expires <= 0:
+            raise ValueError
+        return token, expires
+    except urllib.error.HTTPError as error:
+        try:
+            rejected = json.loads(error.read(8192)).get('error') == 'invalid_grant'
+        except (ValueError, OSError, AttributeError):
+            rejected = False
+        finally:
+            error.close()
+        if rejected:
+            raise DriveUploadError('Google Drive access expired or was revoked. Reconnect Drive on the Mac.') from None
+        raise DriveUploadError('Google Drive could not renew access. Try again or reconnect on the Mac.') from None
+    except (OSError, ValueError, KeyError, TypeError):
+        raise DriveUploadError('Google Drive could not renew access. Try again or reconnect on the Mac.') from None
+
+
+def drive_access_token():
+    global _cached_token
+    credentials = _refresh_credentials()
+    if not credentials:
+        return _legacy_token()
+    with _refresh_lock:
+        now = time.monotonic()
+        if _cached_token and _cached_token[0] == credentials and now < _cached_token[2]:
+            return _cached_token[1]
+        token, expires = _fetch_token(credentials)
+        _cached_token = (credentials, token, now + expires - min(60, expires / 2))
+        return token
 
 
 def _view_url(result):

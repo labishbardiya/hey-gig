@@ -1,1 +1,2 @@
 opencv-python-headless>=4.10,<5
+reportlab>=4.4,<5

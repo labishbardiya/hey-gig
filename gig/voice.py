@@ -84,8 +84,7 @@ class PiVoice:
         self.command.append(destination)
         self.endpoint = f'http://127.0.0.1:{port}/privacy'
         self.token = token
-        self.model = Path(os.environ.get('GIG_WHISPER_MODEL') or
-                          Path.home() / '.local/share/hey-gig/models/ggml-base.en.bin').expanduser()
+        self.model = english_model()
 
     def remote(self, mode, epoch, audio=b''):
         result = subprocess.run(
@@ -106,7 +105,20 @@ class PiVoice:
         self.remote('play', epoch, synthesize(text))
 
 
-def transcribe(audio, model, language):
+def decode_microphone(audio):
+    return subprocess.run(
+        ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin', '-i', 'pipe:0',
+         '-t', '8', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'],
+        input=audio, capture_output=True, check=True, timeout=12,
+    ).stdout
+
+
+def english_model():
+    return Path(os.environ.get('GIG_WHISPER_MODEL') or
+                Path.home() / '.local/share/hey-gig/models/ggml-base.en.bin').expanduser()
+
+
+def transcribe(audio, model, language, *, translate=False):
     if not model.is_file():
         raise ValueError('The local Whisper model is missing on the Mac.')
     with tempfile.TemporaryDirectory() as directory:
@@ -116,17 +128,27 @@ def transcribe(audio, model, language):
             if clip.getnframes() < 1000:
                 raise ValueError('The microphone returned too little audio.')
         output = wav.with_suffix('.txt')
+        translation = ['--translate'] if translate else []
         subprocess.run(['whisper-cli', '-m', str(model), '-f', str(wav),
-                        '-l', language, '-otxt', '-of', str(output.with_suffix(''))],
+                        '-l', language, *translation, '-otxt', '-of', str(output.with_suffix(''))],
                        check=True, capture_output=True, timeout=45)
-        return output.read_text().strip()
+        transcript = output.read_text().strip()
+        spoken = re.sub(r'\[[^\]]*\]|\([^)]*\)', '', transcript).strip()
+        if not spoken:
+            raise ValueError('No speech detected. Try again.')
+        if re.search(r'(.{2,16})\1{5,}', spoken):
+            raise ValueError('Speech was unclear. Move closer to the microphone and try again.')
+        return transcript
 
 
 def synthesize(text, voice=None):
-    if sys.platform != 'darwin':
-        raise ValueError('Spoken replies currently require the Mac backend.')
     with tempfile.TemporaryDirectory() as directory:
         wav = Path(directory) / 'reply.wav'
+        if sys.platform != 'darwin':
+            language = 'hi' if voice == 'Lekha' or re.search(r'[\u0900-\u097f]', text) else 'en'
+            subprocess.run(['espeak-ng', '-v', language, '-w', str(wav), '--stdin'],
+                           input=text[:450].encode('utf-8'), check=True, capture_output=True, timeout=15)
+            return wav.read_bytes()
         command = ['say', '-o', str(wav), '--file-format=WAVE', '--data-format=LEI16@16000']
         if voice:
             command += ['-v', voice]
@@ -186,8 +208,22 @@ def dispatch(library, command, *, now=None):
         action = library.run_routine(matches[0]['id'])
         return {'answer': f'Ran {matches[0]["name"]}.',
                 'view': 'scanner' if action == 'scan' else 'routines', 'action': action}
+    document_match = re.search(r'\b(?:scan|document|pdf)\s+(\d{1,18})\b', command, re.I)
+    document_id = int(document_match[1]) if document_match else None
+    query = re.sub(r'\b(?:scan|document|pdf)\s+\d{1,18}\b', ' ', command, flags=re.I)
     documents = library.snapshot()['documents']
     if not documents:
         return {'answer': 'Save a searchable scan first, or say remind me to, followed by a task and time.'}
-    document = documents[0]['id']
-    return {**answer_document(library.document(document), command), 'document': document}
+    if document_id is None and re.search(r'\b(?:latest|last|this) (?:scan|document|pdf)\b', command, re.I):
+        document_id = documents[0]['id']
+    hits = library.search_document_memory(query, document_id=document_id, limit=3)
+    if not hits and re.fullmatch(
+            r"(?:what(?: is|'s) in|summarize|read|show)(?:\s+(?:my|the))?"
+            r"(?:\s+(?:(?:latest|last|this) )?(?:scan|document|pdf))?\s*", query, re.I):
+        hits = library.document_preview(document_id or documents[0]['id'], limit=2)
+    if not hits:
+        return {'answer': 'I found no matching passage in the saved scans. Try a distinctive word or name.'}
+    match = hits[0]
+    text = ' '.join(match['text'].split())
+    return {'answer': f'Scan {match["document"]}, page {match["page"]}: {text}',
+            'document': match['document'], 'page': match['page'], 'document_sources': hits}

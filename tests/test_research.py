@@ -1,13 +1,43 @@
 import json
 import socket
 import subprocess
+import threading
 import unittest
 from unittest.mock import patch
 
-from gig.research import _download, _resolve
+from gig.research import _download, _evidence, _resolve, compare_sources
 
 
 class ResearchEgressTests(unittest.TestCase):
+    def test_evidence_preserves_verbatim_late_matches_and_stable_citations(self):
+        paragraph = 'Generic introduction. ' * 90 + 'The route reaches जयपुर in 7 hours.'
+        lines = ['Unrelated information.', paragraph, 'जयपुर is in Rajasthan.']
+        url = 'https://example.org/route'
+        evidence = _evidence(lines, 'जयपुर 7 hours', url)
+        self.assertEqual([block['block'] for block in evidence], [2, 3])
+        self.assertIn('in 7 hours', evidence[0]['text'])
+        self.assertIn(evidence[0]['text'], paragraph)
+        self.assertEqual(evidence, _evidence(lines, 'जयपुर 7 hours', url))
+        self.assertEqual(_evidence(lines, 'Nothingmatches', url), [])
+
+    def test_sources_run_concurrently_and_keep_success_in_input_order(self):
+        first = 'https://example.org/first'
+        second = 'https://example.org/second'
+        failure = 'https://example.org/failure'
+        barrier = threading.Barrier(3)
+
+        def load(url, _):
+            barrier.wait(2)
+            if url == failure:
+                raise ValueError('Page unavailable')
+            return {'answer': 'excerpt', 'sources': [{'url': url, 'evidence': [url] if url == first else []}]}
+
+        with patch('gig.research.read_public_source', side_effect=load):
+            result = compare_sources([first, failure, second], 'test')
+        self.assertEqual([source['url'] for source in result['sources']], [first, second])
+        self.assertEqual(result['matched_sources'], 1)
+        self.assertEqual(result['failures'], [{'url': failure, 'reason': 'Page unavailable'}])
+
     def test_public_dns_answer_is_pinned(self):
         answer = (socket.AF_INET, socket.SOCK_STREAM, 6, '', ('93.184.216.34', 443))
         with patch('gig.research.socket.getaddrinfo', return_value=[answer]):

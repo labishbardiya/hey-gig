@@ -1,18 +1,28 @@
 """Read a public web source and select text excerpts for the companion."""
+import hashlib
 import ipaddress
 import json
+import math
 import os
 import re
 import socket
 import subprocess
 import tempfile
+import time
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
 MAX_BYTES = 1_000_000
 MAX_REDIRECTS = 3
+DOWNLOAD_SECONDS = 8
 MAX_SOURCE_TEXT = 5000
+MAX_EVIDENCE_BLOCKS = 4
+MAX_EXCERPT_CHARS = 1100
+STOP_WORDS = {'the', 'are', 'what', 'how', 'this', 'and', 'with', 'does', 'can', 'who', 'where'}
+WORD = re.compile(r'[\w\u0900-\u0963\u0971-\u097f]+')
 
 SCRAPLING_READER = """
 import json, sys
@@ -74,17 +84,21 @@ def _resolve(url):
 
 
 def _download(url):
+    deadline = time.monotonic() + DOWNLOAD_SECONDS
     with tempfile.TemporaryDirectory(prefix='hey-gig-research-') as temporary:
         output = Path(temporary) / 'page.html'
         for _ in range(MAX_REDIRECTS + 1):
             target, resolve = _resolve(url)
             try:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('Research download budget expired')
                 fetched = subprocess.run(
                     ['curl', '--disable', '--silent', '--show-error', '--noproxy', '*',
                      '--globoff', '--proto', '=http,https', '--resolve', resolve,
-                     '--max-time', '7', '--max-filesize', str(MAX_BYTES),
+                     '--max-time', f'{min(7, remaining):.3f}', '--max-filesize', str(MAX_BYTES),
                      '--output', str(output), '--write-out', '%{json}', '--', target],
-                    capture_output=True, check=True, timeout=8,
+                    capture_output=True, check=True, timeout=remaining,
                 )
                 metadata = json.loads(fetched.stdout)
             except (OSError, ValueError, subprocess.SubprocessError) as exc:
@@ -120,21 +134,46 @@ def _extract(html):
     return result['title'][:200], lines
 
 
-def _excerpt(lines, question):
-    tokens = set(re.findall(r'\b\w{3,}\b', question.casefold())) - {
-        'the', 'are', 'what', 'how', 'this', 'and', 'with', 'does', 'can', 'who', 'where',
-    }
-    if tokens:
-        terms = [tokens.intersection(re.findall(r'\w+', line.casefold())) for line in lines]
-        weights = {token: 1 / max(1, sum(token in present for present in terms)) for token in tokens}
-        matches = [(sum(weights[token] for token in found), index) for index, found in enumerate(terms)
-                   if len(lines[index]) >= 24]
-        ranked = sorted(matches, key=lambda pair: (-pair[0], pair[1]))
-        selected = sorted(index for score, index in ranked[:4] if score)
-        if not selected:
-            return 'No excerpt matched the question. Review the source text below.'
-        lines = [lines[index] for index in selected]
-    return '\n'.join(lines[:4])[:1100]
+def _tokens(text):
+    return [word for word in WORD.findall(text.casefold()) if word not in STOP_WORDS]
+
+
+def _evidence(lines, question, url):
+    terms = sorted(set(_tokens(question)))
+    if terms:
+        blocks = [Counter(_tokens(line)) for line in lines]
+        lengths = [sum(block.values()) for block in blocks]
+        average_length = sum(lengths) / len(blocks) or 1
+        weights = {}
+        for term in terms:
+            frequency = sum(term in block for block in blocks)
+            weights[term] = math.log1p((len(blocks) - frequency + 0.5) / (frequency + 0.5))
+        ranked = []
+        for index, block in enumerate(blocks):
+            normalization = 1.2 * (0.25 + 0.75 * lengths[index] / average_length)
+            score = sum(weights[term] * 2.2 * block[term] / (block[term] + normalization)
+                        for term in terms if term in block)
+            if score:
+                ranked.append((-score, index))
+        selected = sorted(index for _, index in sorted(ranked)[:MAX_EVIDENCE_BLOCKS])
+    else:
+        selected = list(range(min(len(lines), MAX_EVIDENCE_BLOCKS)))
+    if not selected:
+        return []
+    excerpt_size = MAX_EXCERPT_CHARS // len(selected) - 1
+    evidence = []
+    for index in selected:
+        line = lines[index]
+        offset = 0
+        if len(line) > excerpt_size:
+            for match in WORD.finditer(line):
+                if match.group().casefold() in terms:
+                    offset = max(0, match.start() - excerpt_size // 3)
+                    break
+        portion = line[offset:offset + excerpt_size].strip()
+        digest = hashlib.sha256(f'{url}\0{index}\0{portion}'.encode()).hexdigest()[:16]
+        evidence.append({'id': digest, 'block': index + 1, 'text': portion})
+    return evidence
 
 
 def read_public_source(url, question=''):
@@ -144,11 +183,42 @@ def read_public_source(url, question=''):
     resolved_url, html = _download(url)
     title, lines = _extract(html)
     body = '\n'.join(lines)
+    evidence = _evidence(lines, question, resolved_url)
     return {
         'requested_url': url,
         'retrieved_at': datetime.now(timezone.utc).isoformat(),
         'reader': 'scrapling',
-        'answer': _excerpt(lines, question),
+        'answer': '\n'.join(block['text'] for block in evidence)
+                  or 'No excerpt matched the question. Review the source text below.',
         'sources': [{'url': resolved_url, 'title': title, 'text': body[:MAX_SOURCE_TEXT],
-                     'truncated': len(body) > MAX_SOURCE_TEXT}],
+                     'truncated': len(body) > MAX_SOURCE_TEXT, 'evidence': evidence}],
     }
+
+
+def compare_sources(urls, question=''):
+    """Return separate excerpts for up to three user-selected public pages."""
+    if (not isinstance(urls, list) or not 1 <= len(urls) <= 3
+            or any(not isinstance(url, str) or not url.strip() for url in urls)):
+        raise ValueError('Enter one to three public page URLs.')
+    sources, failures = [], []
+    urls = list(dict.fromkeys(url.strip() for url in urls))
+    with ThreadPoolExecutor(max_workers=len(urls)) as workers:
+        pending = [workers.submit(read_public_source, url, question) for url in urls]
+        for url, future in zip(urls, pending):
+            try:
+                result = future.result()
+            except ValueError as error:
+                failures.append({'url': url, 'reason': str(error)})
+                continue
+            source = result['sources'][0]
+            if any(previous['url'] == source['url'] for previous in sources):
+                continue
+            sources.append({**source, 'excerpt': result['answer']})
+    if not sources:
+        raise ValueError(failures[0]['reason'])
+    matched = sum(bool(source['evidence']) for source in sources)
+    if question.strip():
+        answer = f'Found matching excerpts in {matched} of {len(sources)} public sources.'
+    else:
+        answer = f'Read {len(sources)} public sources.'
+    return {'answer': answer, 'sources': sources, 'failures': failures, 'matched_sources': matched}
