@@ -5,7 +5,7 @@ import re
 UPLOAD = re.compile(
     r'^(?:please )?upload (?:this(?: (?:pdf|scan|document))?|it|'
     r'(?:the |my )?(?:latest |last )?(?:pdf|scan|document)|scan (\d{1,18}))'
-    r' (?:to|on) (?:google )?drive(?: please)?$', re.I,
+    r'(?: (?:to|on) (?:google )?drive)?(?: please)?$', re.I,
 )
 CORRECTION = re.compile(
     r'^(?:(?:no|actually|wait)[, ]+)*(?:use|choose|switch to|make it) (?:the )?'
@@ -16,6 +16,13 @@ ORDINALS = {'first': 1, 'second': 2, 'third': 3, 'fourth': 4, 'fifth': 5}
 
 def voice_proposal(jobs, conversation, command, active_document=None):
     command = command.strip().rstrip('.!?').strip()
+    turns = command.splitlines()
+    if len(turns) > 1:
+        preceding = turns[-2].strip().rstrip('.!?')
+        latest = turns[-1].strip()
+        if UPLOAD.fullmatch(preceding) and CORRECTION.fullmatch(latest):
+            voice_proposal(jobs, conversation, preceding, active_document)
+        command = latest
     upload = UPLOAD.fullmatch(command)
     correction = CORRECTION.fullmatch(command)
     if upload:

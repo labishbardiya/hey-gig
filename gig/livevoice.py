@@ -9,6 +9,8 @@ import secrets
 from threading import Event, Lock, Thread
 import time
 
+from gig.provider_setup import read_private_value
+
 
 SESSION_SECONDS = 11 * 60
 SIGNAL_SECONDS = 12
@@ -49,7 +51,7 @@ def _utterance(request):
     }:
         return ''
     turns = [line[6:].strip() for line in lines[1:] if line.startswith('USER: ')]
-    return ' '.join(turns).strip()[:1200]
+    return '\n'.join(turns).strip()[:1200]
 
 
 def _voice_prompt(preferences):
@@ -66,6 +68,10 @@ def _voice_prompt(preferences):
     if preferred_style:
         instructions.append(preferred_style)
     return '\n'.join([FRONTEND_PROMPT, *instructions])
+
+
+def _api_key():
+    return os.getenv('OPENAI_API_KEY', '').strip() or read_private_value('openai-api-key')
 
 
 @dataclass
@@ -111,7 +117,7 @@ class LiveVoiceGateway:
     def available(self):
         return (
             not self._closed and os.getenv('GIG_LIVE_ENABLED') == '1'
-            and bool(os.getenv('OPENAI_API_KEY', '').strip()) and find_spec('pipecat') is not None
+            and bool(_api_key()) and find_spec('pipecat') is not None
         )
 
     def _event_loop(self):
@@ -353,7 +359,7 @@ class LiveVoiceGateway:
         preferences = await asyncio.to_thread(self._preferences) if self._preferences else None
         backend = BackendLLMWorker(llm=LocalBackend())
         provider = UserOnlyLiveService(
-            api_key=os.environ['OPENAI_API_KEY'],
+            api_key=_api_key(),
             settings=OpenAILiveLLMService.Settings(
                 model=os.getenv('GIG_LIVE_MODEL', 'gpt-live-1.1'),
                 system_instruction=_voice_prompt(preferences), store=False,

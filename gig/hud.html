@@ -1730,7 +1730,6 @@ function voiceSignal(active, signal) {
   }
   if (signal.event === 'user_stopped') {
     active.speaking = false;
-    active.turnEnded = performance.now();
   }
   if (signal.event === 'audio_started') {
     if (typeof signal.milliseconds === 'number') showVoiceMetric(active, 'First reply audio at server', signal.milliseconds);

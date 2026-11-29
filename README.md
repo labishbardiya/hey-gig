@@ -359,8 +359,8 @@ server IP restriction. Save the key with the Routes command. In the app, use
    Tap **+** or enable **Auto-capture**. Review the corrected pages, uncheck
    any page to omit it, and choose **Save searchable PDF**. Ask “What does this
    PDF say about [distinctive term]?” to see the matching scan and page.
-3. Say “Upload this PDF to Drive.” Open **Review delivery** and approve the
-   draft. Wait for **Delivered**, then ask “Get the Drive link.” To send the
+3. Say “Upload this PDF to Drive.” Review the proposed scan and approve it
+   in Assistant. Wait for **Uploaded to Google Drive**, then ask “Get the Drive link.” To send the
    PDF, say or type “Send this PDF on Telegram to @channelname” or enter the
    numeric chat ID. Telegram also requires its own approval.
 4. In Tools, compare a question across the SQLite FTS5 guide and the Python
@@ -419,8 +419,9 @@ The delivery worker publishes an announcement only after Drive returns success.
 ### Optional cloud duplex voice
 
 On the backend host, install `requirements-livevoice.txt` into the backend
-environment. Set `GIG_LIVE_ENABLED=1` and provide an `OPENAI_API_KEY` with
-GPT-Live access through the service environment. The default model is
+environment. Set `GIG_LIVE_ENABLED=1` and provide a key with GPT-Live access
+using `python -m gig.provider_setup save openai` or `OPENAI_API_KEY` in the
+service environment. The default model is
 `gpt-live-1.1`, overridable with `GIG_LIVE_MODEL`. Restart the backend.
 The **Cloud voice** button explicitly starts a session that sends microphone
 audio to the provider. The Pi's camera feed and local tool execution stay on
@@ -448,9 +449,11 @@ Set `GIG_LIBRARY` to the same SQLite file as the Hey GIG service if using
 a custom path. The standalone tools read cited scans, reminders, and
 explicit preferences. Approval decisions stay inside Hey GIG.
 
-For a local Letta deployment, run Letta on the backend host and create a
-dedicated memory block. Set `GIG_LETTA_URL` to its loopback origin and
-`GIG_LETTA_BLOCK_ID` to the dedicated block ID. Set `GIG_LETTA_API_KEY` if
-your local service uses authentication. Hey GIG mirrors explicit preferences
-to that block and retains SQLite as the authoritative store.
-[Letta self-hosting](https://docs.letta.com/v1-sdk/docker)
+For a local Letta deployment, install Letta Code and run the current App
+Server on the backend host with `letta server --backend local --listen
+ws://127.0.0.1:4500`. Create a dedicated local agent. Set `GIG_LETTA_URL`
+to `ws://127.0.0.1:4500/ws` and `GIG_LETTA_AGENT_ID` to that agent's ID.
+Set `GIG_LETTA_WS_TOKEN` if the App Server uses authentication. Hey GIG mirrors
+explicit preferences into the agent's `hey-gig-preferences.md` memory
+file. SQLite remains the authoritative store.
+[Letta App Server](https://docs.letta.com/self-hosting/app-server)

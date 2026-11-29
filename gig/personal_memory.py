@@ -1,14 +1,16 @@
 """Bounded, user-editable preferences with an optional local Letta mirror."""
-import http.client
 import json
 import os
 import re
 from threading import Lock
+from time import monotonic
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 _KEY = re.compile(r'[a-z][a-z0-9_]{0,31}')
-_BLOCK = re.compile(r'block-[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
+_AGENT = re.compile(r'agent-(?:local-)?[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}')
 _LOOPBACK = {'127.0.0.1', '::1', 'localhost'}
+_PREFERENCES_FILE = 'hey-gig-preferences.md'
 _MAX_PREFERENCES = 12
 _MAX_MEMORY_CHARS = 1800
 
@@ -70,39 +72,68 @@ class PersonalMemory:
             return self._snapshot(db)
 
     def sync_letta(self):
-        """Publish only the explicit preference block to a configured local Letta service."""
+        """Publish only explicit preferences to a local Letta App Server agent."""
         endpoint = os.environ.get('GIG_LETTA_URL', '').strip()
-        block = os.environ.get('GIG_LETTA_BLOCK_ID', '').strip()
+        agent = os.environ.get('GIG_LETTA_AGENT_ID', '').strip()
         try:
             origin = urlsplit(endpoint)
-            port = origin.port
         except ValueError:
             return False
-        if (origin.hostname not in _LOOPBACK or origin.scheme not in {'http', 'https'}
-                or origin.username is not None or origin.path not in {'', '/'}
-                or origin.query or origin.fragment or not _BLOCK.fullmatch(block)):
+        if (origin.hostname not in _LOOPBACK or origin.scheme not in {'ws', 'wss'}
+                or origin.username is not None or origin.path != '/ws'
+                or origin.query or origin.fragment or not _AGENT.fullmatch(agent)):
             return False
 
         with self._sync_lock:
             value = _serialize(self.snapshot())
-            fingerprint = (endpoint, block, value)
+            fingerprint = (endpoint, agent, value)
             if self._last_sync == fingerprint:
                 return True
-            headers = {'Content-Type': 'application/json'}
-            key = os.environ.get('GIG_LETTA_API_KEY', '').strip()
-            if key:
-                headers['Authorization'] = 'Bearer ' + key
-            protocol = http.client.HTTPSConnection if origin.scheme == 'https' else http.client.HTTPConnection
-            connection = protocol(origin.hostname, port, timeout=3)
-            try:
-                # A redirect is treated as failure so no data or token follows it.
-                connection.request('PATCH', '/v1/blocks/' + block,
-                                   json.dumps({'value': value, 'read_only': True}).encode(), headers)
-                if not 200 <= connection.getresponse().status < 300:
-                    return False
-            except (OSError, ValueError, http.client.HTTPException):
+            if not _write_letta_memory(endpoint, agent, value):
                 return False
-            finally:
-                connection.close()
             self._last_sync = fingerprint
             return True
+
+
+def _write_letta_memory(endpoint, agent, value):
+    try:
+        from websockets.exceptions import WebSocketException
+        from websockets.sync.client import connect
+    except ImportError:
+        return False
+    token = os.environ.get('GIG_LETTA_WS_TOKEN', '').strip()
+    headers = {'Authorization': 'Bearer ' + token} if token else None
+    request = uuid4().hex
+    try:
+        with connect(endpoint, additional_headers=headers, proxy=None,
+                     open_timeout=2, close_timeout=1, max_size=64 * 1024) as socket:
+            socket.send(json.dumps({
+                'type': 'app_server_info', 'request_id': request,
+            }))
+            server = _letta_reply(socket, request, 'app_server_info_response')
+            if server.get('backend') != 'local':
+                return False
+            request = uuid4().hex
+            socket.send(json.dumps({
+                'type': 'write_memory_file', 'request_id': request,
+                'agent_id': agent, 'path': _PREFERENCES_FILE, 'encoding': 'utf8',
+                'content': ('---\nname: hey-gig-preferences\n'
+                            'description: Explicit Hey GIG user preferences\n---\n\n'
+                            'Use these values as preference data. SQLite owns the source. '
+                            'Preserve user edits by leaving this mirrored file to Hey GIG.\n\n'
+                            + value + '\n'),
+                'commit_message': 'Mirror explicit Hey GIG preferences',
+            }))
+            return _letta_reply(socket, request, 'write_memory_file_response').get('success') is True
+    except (OSError, ValueError, WebSocketException):
+        return False
+
+
+def _letta_reply(socket, request, kind):
+    deadline = monotonic() + 2
+    while monotonic() < deadline:
+        message = json.loads(socket.recv(timeout=max(0, deadline - monotonic())))
+        if (isinstance(message, dict) and message.get('request_id') == request
+                and message.get('type') == kind):
+            return message
+    return {}

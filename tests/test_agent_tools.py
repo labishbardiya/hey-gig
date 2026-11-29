@@ -8,7 +8,7 @@ from gig.agent_tools import build_mcp
 from gig.library import Library
 from gig.personal_memory import PersonalMemory
 
-BLOCK = 'block-00000000-0000-0000-0000-000000000001'
+AGENT = 'agent-00000000-0000-0000-0000-000000000001'
 
 
 class PersonalMemoryTests(unittest.TestCase):
@@ -34,30 +34,23 @@ class PersonalMemoryTests(unittest.TestCase):
             self.memory.set('excess', 'B' * 240)
         self.assertEqual(self.memory.snapshot(), before)
 
-    @patch.dict(os.environ, {'GIG_LETTA_URL': 'http://127.0.0.1:8283', 'GIG_LETTA_BLOCK_ID': BLOCK,
-                             'GIG_LETTA_API_KEY': 'fixture-token'})
-    @patch('gig.personal_memory.http.client.HTTPConnection')
-    def test_letta_only_mirrors_preferences_and_updates_after_delete(self, transport):
-        transport.return_value.getresponse.return_value.status = 200
+    @patch.dict(os.environ, {'GIG_LETTA_URL': 'ws://127.0.0.1:4500/ws', 'GIG_LETTA_AGENT_ID': AGENT})
+    @patch('gig.personal_memory._write_letta_memory', return_value=True)
+    def test_letta_only_mirrors_preferences_and_updates_after_delete(self, write):
         self.library.add_document(b'PDF bytes', 1, page_texts=['Private scan content'])
         self.memory.set('reply_style', 'concise')
         self.assertTrue(self.memory.sync_letta())
         self.assertTrue(self.memory.sync_letta())
-        transport.assert_called_once_with('127.0.0.1', 8283, timeout=3)
-        method, path, payload, headers = transport.return_value.request.call_args.args
-        self.assertEqual((method, path), ('PATCH', '/v1/blocks/' + BLOCK))
-        self.assertIn(b'concise', payload)
-        self.assertNotIn(b'Private scan content', payload)
-        self.assertEqual(headers['Authorization'], 'Bearer fixture-token')
+        write.assert_called_once_with('ws://127.0.0.1:4500/ws', AGENT, '{"reply_style":"concise"}')
         self.memory.delete('reply_style')
         self.assertTrue(self.memory.sync_letta())
-        self.assertIn(b'"value": "{}"', transport.return_value.request.call_args.args[2])
+        write.assert_called_with('ws://127.0.0.1:4500/ws', AGENT, '{}')
 
-    @patch.dict(os.environ, {'GIG_LETTA_URL': 'https://public.example', 'GIG_LETTA_BLOCK_ID': BLOCK})
-    @patch('gig.personal_memory.http.client.HTTPSConnection')
-    def test_no_cloud_memory_sync(self, transport):
+    @patch.dict(os.environ, {'GIG_LETTA_URL': 'wss://public.example/ws', 'GIG_LETTA_AGENT_ID': AGENT})
+    @patch('gig.personal_memory._write_letta_memory')
+    def test_no_cloud_memory_sync(self, write):
         self.assertFalse(self.memory.sync_letta())
-        transport.assert_not_called()
+        write.assert_not_called()
 
 
 class FastMCPTests(unittest.IsolatedAsyncioTestCase):
