@@ -31,7 +31,9 @@ from gig.personal_memory import PersonalMemory
 from gig.voice import decode_microphone, synthesize_assistant, transcribe_conversation
 from gig.voice_control import voice_proposal
 from gig.voice_jobs import VoiceJobs
-from gig.telegram_chat import TelegramChat
+from gig.messaging import _telegram_token
+from gig.telegram_chat import TelegramChat, telegram_request
+from gig.telegram_contacts import ContactOutbox
 from gig.routine_flows import RoutineFlows
 from gig.supervisor import run_supervisor
 
@@ -107,6 +109,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
     calls = Calls(library) if library else None
     captures = Captures(library) if library else None
     deliveries = Deliveries(library) if library else None
+    contacts = ContactOutbox(library) if library else None
     voice_jobs = VoiceJobs(library, deliveries) if library else None
     memory = PersonalMemory(library) if library else None
     frames = Frames(library)
@@ -164,6 +167,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         for kind in ('research', 'translation_text'):
             if result.get(kind):
                 action[kind] = True
+        if result.get('telegram_message'):
+            action['telegram_message'] = result['telegram_message']
         if result.get('routine_draft'):
             action['routine_draft'] = result['routine_draft']
         if result.get('translation_mode'):
@@ -214,6 +219,12 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             return {'call_draft': {'recipient': library.label(recipient), 'task': library.label(task)},
                     'answer': 'I drafted the call. Review it on the tablet before submitting for approval.'}
 
+        def telegram_message(recipient, text):
+            try:
+                return contacts.draft(recipient, text)
+            except ValueError as error:
+                return {'answer': str(error)}
+
         def routine_action(operation, name, steps):
             try:
                 return routine_flows.command(operation, name, steps, tablet=source == 'app')
@@ -224,6 +235,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
 
         return run_supervisor(library, memory, command, source, {
             'active_document': options['active_document'],
+            'telegram_message': telegram_message,
             'documents': document_action,
             'research': lambda question: {**(research_question(library, f'Research {question}') or {}), 'research': True},
             'directions': lambda origin, destination, mode: legacy(f'{mode} directions from {origin} to {destination}'),
@@ -446,6 +458,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
     telegram = TelegramChat(library, shared_reply) if library else None
     if telegram:
         telegram.deliveries = deliveries
+        telegram.contacts = contacts
 
     class Handler(BaseHTTPRequestHandler):
         def reply(self, code, body=b'', kind='text/plain', attachment=None, document=None):
@@ -485,10 +498,12 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                     detail.update(sources=readable, blocked_sources=True)
                 return self.json_reply(detail)
             if library and self.path == '/workspace':
+                recipients, messages = contacts.snapshot()
                 return self.json_reply({**library.snapshot(), 'privacy': frames.privacy(), 'phone': calls.snapshot(),
                                         'deliveries': deliveries.snapshot(), 'conversation': library.conversation(), 'cloud_voice': bool(gateway and gateway.available()),
                                         'agent_routines': routine_flows.snapshot() if routine_flows else [], 'supervisor': supervisor_enabled,
-                                        'telegram_paired': bool(telegram and telegram.enabled)})
+                                        'telegram_paired': bool(telegram and telegram.enabled),
+                                        'telegram_contacts': recipients, 'telegram_messages': messages})
             if library and self.path == '/assistant/preferences':
                 return self.json_reply(memory.snapshot())
             if voice_jobs and urlsplit(self.path).path == '/voice/events':
@@ -700,7 +715,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         def update_workspace(self):
             try:
                 length = int(self.headers.get('Content-Length', '0'))
-                if not 1 <= length <= 4096:
+                limit = 25_000 if self.path == '/telegram/messages' else 4096
+                if not 1 <= length <= limit:
                     return self.reply(413)
                 self.connection.settimeout(5)
                 data = json.loads(self.rfile.read(length))
@@ -714,6 +730,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                     deliveries.draft(data)
                 elif self.path == '/delivery/decision':
                     deliveries.decide(data)
+                elif self.path == '/telegram/messages':
+                    return self.json_reply(contacts.draft(data.get('recipient'), data.get('text')))
+                elif self.path == '/telegram/messages/decision':
+                    contacts.decide(data)
                 elif self.path == '/reminders':
                     library.add_reminder(data.get('title'), data.get('due'), data.get('id'))
                 elif self.path == '/reminders/cancel':
@@ -987,7 +1007,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             if library and self.path in (
                 '/approvals', '/approvals/decision', '/reminders', '/reminders/cancel',
                 '/routines', '/routines/run', '/routines/agent', '/privacy', '/assistant/text', '/calls', '/calls/action',
-                '/delivery', '/delivery/decision',
+                '/delivery', '/delivery/decision', '/telegram/messages', '/telegram/messages/decision',
             ):
                 return self.update_workspace()
             if self.path in ('/scan/inspect', '/scan/extract', '/scan/qr'):
@@ -1031,6 +1051,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         def check_deliveries(self):
             try:
                 deliveries.step()
+                bot_token = _telegram_token()
+                if enable_telegram and bot_token:
+                    contacts.step(lambda chat, body: telegram_request(
+                        bot_token, 'sendMessage', {'chat_id': chat, 'text': body}))
             except sqlite3.Error:
                 pass
 

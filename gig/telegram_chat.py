@@ -8,6 +8,12 @@ import sqlite3
 from gig.messaging import MessagingError, _telegram_token, paired_telegram_chat, send_telegram
 
 
+class TelegramRequestError(OSError):
+    def __init__(self, method, status):
+        super().__init__(f'Telegram {method} returned HTTP {status}')
+        self.status = status
+
+
 def telegram_request(token, method, payload):
     connection = http.client.HTTPSConnection('api.telegram.org', timeout=18)
     try:
@@ -16,7 +22,7 @@ def telegram_request(token, method, payload):
         with connection.getresponse() as response:
             body = response.read(1_000_000)
             if response.status != 200:
-                raise OSError(f'Telegram {method} returned HTTP {response.status}')
+                raise TelegramRequestError(method, response.status)
         result = json.loads(body)
         if not result.get('ok'):
             raise OSError(f'Telegram {method} failed')
@@ -30,6 +36,7 @@ class TelegramChat:
         self.library = library
         self.reply = reply
         self.deliveries = None
+        self.contacts = None
         self.owner = paired_telegram_chat()
         self.enabled = bool(self.owner)
 
@@ -85,12 +92,21 @@ class TelegramChat:
             return
         message = update.get('message') or {}
         chat = message.get('chat') or {}
-        if chat.get('type') != 'private' or str(chat.get('id')) != self.owner:
+        if chat.get('type') != 'private':
             return
         text = message.get('text')
         if not isinstance(text, str) or not text.strip():
             return
         text = text.strip()
+        if str(chat.get('id')) != self.owner:
+            command = text.split(maxsplit=1)[0]
+            if self.contacts and command in ('/start', '/stop'):
+                active = command == '/start'
+                self.contacts.opt(chat, active)
+                reply = ('You can now receive messages approved by the owner of this Hey GIG bot. '
+                         'Send /stop to opt out.' if active else 'You opted out of Hey GIG messages.')
+                telegram_request(token, 'sendMessage', {'chat_id': chat['id'], 'text': reply})
+            return
         if text in ('/start', '/help'):
             answer = 'Send a question or command. This chat shares its conversation with Ask GIG.'
         elif len(text) > 400:

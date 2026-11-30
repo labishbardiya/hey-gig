@@ -526,6 +526,18 @@ setup** in Automations. Then say “Run the Study routine.” Supported steps
 are playing a playlist, pausing capture, and opening a tablet screen.
 Routine runs are initiated manually or by a conversational request.
 
+### Send Telegram messages to contacts
+
+Ask the recipient to open your existing Hey GIG Telegram bot and tap **Start**.
+Hey GIG registers that private chat, and the contact can opt out with `/stop`.
+Only the owner account can use the bot as the Hey GIG assistant.
+
+Say “Tell @contact on Telegram that class moved to 4 PM,” or use **Approvals →
+Telegram messages → Draft Telegram message**. Review the recipient and full text,
+then approve. The backend sends the message using the registered numeric chat
+ID and records Telegram’s receipt. Keep the Hey GIG backend running for the bot
+to receive registrations and send approved messages.
+
 ### Shared Ask GIG conversation
 
 The tablet and an optional private Telegram chat share saved conversation turns and active assistant drafts. On the backend, save your own private chat ID with `python -m gig.provider_setup save telegram-owner`. To find it before enabling the poller, send a message to your bot and run `python -m gig.provider_setup telegram-chats`. Then restart the backend and send a new message to the bot. Use one running backend for each bot. Setup skips messages sent before the first poll. PDF delivery uses its existing setup.

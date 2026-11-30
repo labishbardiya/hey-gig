@@ -722,6 +722,16 @@ SOFTWARE.
     <ul id="library"></ul>
   </section>
   <section data-screen="approvals"><h2>Deliveries</h2><ul id="deliveries"></ul>
+    <div class="create-row"><h2>Telegram messages</h2>
+      <button class="create-button" type="button" data-editor="telegram-compose" aria-controls="telegram-compose" aria-expanded="false" aria-label="Draft Telegram message" title="Draft Telegram message"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
+    </div>
+    <form id="telegram-compose" class="call-form" hidden>
+      <label>Telegram contact <select id="telegram-contact" required></select></label>
+      <p id="telegram-contact-hint">Ask your contact to open your Hey GIG bot and tap Start.</p>
+      <label>Message <textarea id="telegram-body" required maxlength="4000" rows="4"></textarea></label>
+      <button type="submit">Draft for approval</button>
+    </form>
+    <ul id="telegram-outbox"></ul>
     <details><summary>Earlier share drafts</summary><ul id="approvals"></ul></details>
   </section>
   <section data-screen="activity"><h2>Timeline</h2>
@@ -1814,6 +1824,52 @@ formAction('delivery-form', '/delivery', () => ({
 }), () => showScreen('approvals'));
 let documentChoices;
 let previousDeliveries;
+let previousContactChoices;
+let previousMessages;
+formAction('telegram-compose', '/telegram/messages', () => ({
+  recipient: byId('telegram-contact').value, text: byId('telegram-body').value,
+}), () => setEditorOpen('telegram-compose', false));
+
+function renderTelegramMessages(state) {
+  const select = byId('telegram-contact');
+  const contacts = state.telegram_contacts || [];
+  const choices = JSON.stringify([state.telegram_paired, contacts]);
+  if (previousContactChoices !== choices) {
+    const selected = select.value;
+    const options = contacts.map(contact => new Option(
+      contact.username ? `${contact.name} (@${contact.username})` : contact.name, contact.chat_id));
+    if (state.telegram_paired) options.unshift(new Option('My paired Telegram chat', 'paired'));
+    select.replaceChildren(new Option('Choose a contact', ''), ...options);
+    select.value = options.some(option => option.value === selected) ? selected : '';
+    byId('telegram-compose').querySelector('button').disabled = !options.length;
+    previousContactChoices = choices;
+  }
+  const messages = state.telegram_messages || [];
+  const fingerprint = JSON.stringify(messages);
+  if (fingerprint === previousMessages) return;
+  previousMessages = fingerprint;
+  renderList('telegram-outbox', messages, (row, message) => {
+    const status = { pending: 'Awaiting approval', queued: 'Approved and queued',
+      sending: 'Sending', sent: 'Sent', denied: 'Denied', failed: 'Failed', unknown: 'Delivery unconfirmed' };
+    row.textContent = `${message.name} · ${status[message.state]}`;
+    const body = document.createElement('p');
+    body.className = 'agent-result';
+    body.textContent = message.body;
+    row.append(body);
+    if (message.state === 'pending') {
+      for (const [label, decision] of [['Approve send', 'approve'], ['Deny', 'deny']]) {
+        row.append(action(label, async () => {
+          await workspaceRequest('/telegram/messages/decision', { id: message.id, decision });
+          await refreshWorkspace();
+        }));
+      }
+    } else if (message.result && message.state !== 'sent') {
+      const details = document.createElement('p');
+      details.textContent = message.result;
+      row.append(details);
+    }
+  }, 'No Telegram message drafts yet.');
+}
 function syncReminderAlerts(reminders) {
   const bridge = window.HeyGigDevice;
   if (!bridge?.syncReminders) return;
@@ -1927,6 +1983,7 @@ async function refreshWorkspace() {
       privacyPaused ? 'Camera paused' : 'Waiting for the glasses camera';
     if (companion) renderApprovalCount(
       state.deliveries.filter(entry => entry.state === 'pending').length +
+      (state.telegram_messages || []).filter(entry => entry.state === 'pending').length +
       state.approvals.filter(entry => entry.state === 'pending').length
     );
     syncReminderAlerts(state.reminders);
@@ -1997,6 +2054,7 @@ async function refreshWorkspace() {
 
     renderCalls(state.phone);
     renderDeliveries(state);
+    renderTelegramMessages(state);
     if (JSON.stringify(activity) !== JSON.stringify(state.activity)) {
       activity = state.activity;
       renderActivity();
@@ -2075,6 +2133,13 @@ function renderSharedThread(turns) {
     channel.textContent = turn.source === 'telegram' ? 'Telegram' : 'Hey GIG';
     answer.textContent = turn.answer;
     row.append(prompt, document.createElement('br'), channel, answer);
+    if (turn.action?.telegram_message) {
+      const review = document.createElement('button');
+      review.type = 'button';
+      review.textContent = 'Review Telegram message';
+      review.onclick = () => showScreen('approvals');
+      row.append(review);
+    }
     if (turn.action?.route?.url) {
       const link = document.createElement('a');
       link.href = turn.action.route.url;

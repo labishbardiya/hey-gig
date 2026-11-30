@@ -61,7 +61,7 @@ def run_supervisor(library, memory, command, source, actions, *, model=None):
                 return result
             # Models only see the answer and concise receipts. The API keeps full artifacts.
             return {key: result[key] for key in (
-                'answer', 'pdf', 'focused_document', 'delivery', 'drive_link', 'pending', 'routine_draft'
+                'answer', 'pdf', 'focused_document', 'delivery', 'drive_link', 'pending', 'routine_draft', 'telegram_message'
             ) if key in result}
 
         schema = StructuredTool.from_function(function).args_schema
@@ -90,6 +90,10 @@ def run_supervisor(library, memory, command, source, actions, *, model=None):
                   text: str = '', recipient: str = '') -> dict:
         """Get or create a PDF, look up its confirmed Drive link, or draft a delivery for approval. Use an exact ID when known, or reference=latest for a request for the newest file."""
         return actions['documents'](operation, document_id, reference, text, recipient)
+
+    def telegram_message(recipient: str, text: str) -> dict:
+        """Draft a Telegram text to a contact by exact name or @handle, or to 'me'. Preserve requested wording. Requires the owner's approval."""
+        return actions['telegram_message'](recipient, text)
 
     def research(question: str) -> dict:
         """Research a public topic or provided public URL and return source-backed findings."""
@@ -128,7 +132,7 @@ def run_supervisor(library, memory, command, source, actions, *, model=None):
         """Resume connector setup, run a named saved routine, or cancel its setup draft when explicitly requested."""
         return actions['routine'](operation, name, None)
 
-    functions = [recall, documents, research, directions, translate, reminder, call_draft, prepare_routine, manage_routine]
+    functions = [recall, documents, telegram_message, research, directions, translate, reminder, call_draft, prepare_routine, manage_routine]
     if source != 'telegram':
         functions.extend((camera, tablet_tool))
     tools = [register(function) for function in functions]
@@ -178,7 +182,7 @@ def run_supervisor(library, memory, command, source, actions, *, model=None):
         return None
     last = state['messages'][-1]
     response = last.text.strip() if isinstance(last, AIMessage) and not last.tool_calls else ''
-    if outcomes and any(key in action_results for key in ('delivery', 'voice_plan', 'call_draft', 'routine_draft')):
+    if outcomes and any(key in action_results for key in ('delivery', 'voice_plan', 'call_draft', 'routine_draft', 'telegram_message')):
         response = '\n'.join(result['answer'] for result in outcomes if result.get('answer'))
     if response or outcomes:
         return {**action_results, 'answer': response or outcomes[-1]['answer']}
