@@ -11,7 +11,8 @@ from tempfile import NamedTemporaryFile
 
 DIRECTORY = Path.home() / '.local/share/hey-gig'
 FILES = {'drive': 'google-drive-token', 'telegram': 'telegram-bot-token',
-         'routes': 'google-routes-key', 'openai': 'openai-api-key'}
+         'routes': 'google-routes-key', 'openai': 'openai-api-key',
+         'telegram-owner': 'telegram-owner-chat-id'}
 TELEGRAM_PATTERN = r'[0-9]{5,20}:[A-Za-z0-9_-]{20,128}'
 
 
@@ -34,6 +35,8 @@ def save(provider):
         raise ValueError('Empty or invalid credential.')
     if provider == 'telegram' and not re.fullmatch(TELEGRAM_PATTERN, value):
         raise ValueError('Expected the bot token from BotFather.')
+    if provider == 'telegram-owner' and not re.fullmatch(r'[1-9][0-9]{0,18}', value):
+        raise ValueError('Enter the numeric ID of your private Telegram chat with the bot.')
     DIRECTORY.mkdir(mode=0o700, parents=True, exist_ok=True)
     with NamedTemporaryFile(mode='w', dir=DIRECTORY, delete=False) as file:
         temporary = Path(file.name)

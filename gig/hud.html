@@ -26,6 +26,7 @@
   --app-bg: #141623; --app-surface: #1d2030; --app-control: #272b40;
   --app-rail: #191b29; --app-well: #313754; --app-rule: #35394e;
   --app-text: #f3f3fb; --app-subtle: #bbc1d9; --app-action: #b8c1ff;
+  --nav-overlay: oklch(16% .02 270 / .95);
   --app-action-text: #1c2242; --app-focus: #ffcd9e; --app-camera: #11121b;
   --body: "Wix Madefor Text", system-ui, sans-serif;
   --display: "Wix Madefor Display", system-ui, sans-serif;
@@ -176,7 +177,7 @@ body.companion .brand { display: inline-flex; align-items: center; gap: 8px; fon
 body.companion header details { position: relative; }
 body.companion header details .controls { padding: 8px 0; }
 body.companion header summary { cursor: pointer; padding: 8px; color: var(--muted); }
-body.companion header #privacy, body.companion header #stop { font-size: 13px; min-height: 40px; }
+body.companion header #stop { font-size: 13px; min-height: 40px; }
 body.companion .intro { margin: 32px 0 24px; }
 body.companion h1 { font-size: clamp(34px, 5vw, 52px); line-height: 1.12; letter-spacing: normal; font-weight: 650; }
 body.companion h2 { font-size: 20px; line-height: 1.3; margin-bottom: 12px; }
@@ -199,46 +200,183 @@ body.companion #workspace-status:empty, body.companion output:empty { display: n
 .companion-only { display: none; }
 body.companion .companion-only { display: block; }
 body.companion .app-nav { display: none; }
-.home-primary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
-  gap: 16px; padding: 20px; background: var(--glass); border: 1px solid var(--line); border-radius: 20px; }
-.home-primary h2 { margin: 0; }
-.home-primary p { margin: 4px 0 0; }
-body.companion .lead-tool:not(:disabled):not(#connect):not(#export) {
-  min-height: 44px; border-radius: 12px; background: var(--accent);
-  color: var(--on-accent); border-color: var(--accent); font-weight: 650;
+/* The camera is the stage. The Ask field carries the only ambient motion. */
+body.companion header {
+  justify-content: flex-end; position: sticky; top: 0; z-index: 3; background: var(--sky);
 }
-.home-section { margin-top: 24px; }
-.home-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.home-tools button { min-height: 52px; border-radius: 12px; text-align: left; display: flex; align-items: center; gap: 12px; padding-inline: 16px; }
-.home-tools button span { font-weight: 600; flex: 1; }
-.home-tools svg, .brand-mark { fill: none; }
-.home-tools svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
-.home-tools button:focus-visible, .companion-nav button:focus-visible { outline-color: var(--app-focus); }
-body.companion .companion-nav {
-  position: fixed; inset: auto 0 0; z-index: 4; background: var(--app-rail);
-  border-top: 1px solid var(--line); padding: 8px 12px max(8px, env(safe-area-inset-bottom));
+body.companion #open-connection { order: 2; }
+body.companion :is(.companion-nav, #connection-drawer) :focus-visible { outline-color: var(--app-focus); }
+body.companion header .desktop-brand { display: none; }
+body.companion main { margin-bottom: 40px; }
+body.companion #open-tablet-nav { display: inline-flex; margin-right: auto; }
+body.companion #tablet-nav-drawer:not([open]) { display: none; }
+#tablet-nav-drawer {
+  position: fixed; inset: 0 auto 0 0; margin: 0;
+  width: min(296px, calc(100% - 32px)); max-width: none; height: 100%; max-height: 100%;
+  background: var(--app-rail); color: var(--ink); border: 0; border-inline-end: 1px solid var(--line);
+  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); overflow: auto;
 }
-.companion-nav > div { max-width: 552px; margin: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
-body.companion .companion-nav button:not(:disabled):not(#connect):not(#export) { border-color: transparent; background: transparent; border-radius: 16px; min-height: 52px; }
-body.companion .companion-nav button[aria-current=page]:not(:disabled):not(#connect):not(#export) { color: var(--accent); background: var(--app-well); }
-.companion-nav svg { display: block; margin: 0 auto 4px; width: 20px; height: 20px; fill: none; }
-#connection-status { margin: 8px 0 0; font-size: 14px; }
-body.companion .home-back { margin: 0 0 12px; min-height: 40px; }
+#tablet-nav-drawer::backdrop { background: var(--app-rail); opacity: .72; }
+#tablet-nav-drawer form { display: flex; justify-content: end; }
+#tablet-nav-drawer form button { min-height: 44px; }
+body.companion .companion-nav { display: grid; gap: 12px; align-content: start; }
+body.companion .companion-nav .brand { margin: 0 8px 4px; white-space: nowrap; }
+body.companion .nav-group h2 {
+  margin: 0 8px 4px; color: var(--muted); font: 600 13px/1.5 var(--body);
+}
+.nav-group + .nav-group { border-top: 1px solid var(--line); padding-top: 12px; }
+.nav-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.nav-group li { padding: 0; min-width: 0; }
+body.companion .companion-nav button:not(:disabled):not(#connect):not(#export) {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px;
+  border-color: transparent; background: transparent; border-radius: 10px; text-align: start;
+  padding: 8px; font-size: 14px;
+}
+body.companion .companion-nav button[aria-current]:not(:disabled):not(#connect):not(#export) {
+  color: var(--accent); background: var(--app-well);
+}
+.nav-count {
+  margin-inline-start: auto; min-width: 24px; text-align: center; padding-inline: 4px; border-radius: 8px;
+  background: var(--app-action); color: var(--app-action-text); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.companion-nav svg, .conversation-actions svg, .tool-icon svg, .square-tool svg { width: 21px; height: 21px; flex: none; fill: none; }
+.privacy-controls { display: flex; align-items: center; gap: 8px; }
+body .privacy-controls button[aria-pressed="true"]:not(:disabled):not(#connect):not(#export) {
+  background: var(--app-action); color: var(--app-action-text); border-color: var(--app-action);
+}
+#connection-status { margin: 0; font-size: 14px; }
+body.companion[data-screen-current=home] .intro { margin: 16px 0; }
+body.companion[data-screen-current=home] h1, .visually-hidden {
+  position: absolute; width: 1px; height: 1px; padding: 0; overflow: clip; clip-path: inset(50%); white-space: nowrap;
+}
+body.companion[data-screen-current=home] #connection-status { text-align: end; }
 @media (min-width: 740px) {
-  body.companion main { width: min(952px, calc(100% - 152px)); margin-left: max(120px, calc((100% - 856px) / 2)); }
-  body.companion .companion-nav { inset: 0 auto 0 0; width: 96px; border-top: 0; border-right: 1px solid var(--line); display: grid; align-content: center; padding: 8px; }
-  .companion-nav > div { grid-template-columns: minmax(0, 1fr); width: 100%; gap: 8px; }
-  .companion-nav button { padding-inline: 0; font-size: 12px; }
-  .home-tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.companion main { width: min(940px, calc(100% - 248px)); margin-left: max(224px, calc((100% - 768px) / 2)); }
+  body.companion #open-tablet-nav { display: none; }
+  body.companion .companion-nav {
+    position: fixed; inset: 0 auto 0 0; z-index: 4; width: 192px; padding: 20px 12px;
+    border-right: 1px solid var(--line); background: var(--app-rail); overflow: auto;
+  }
 }
+#home-capture-tools, #home-assistant-details {
+  margin-block: 16px; padding: 12px 16px; background: var(--glass); border: 1px solid var(--line); border-radius: 16px;
+}
+#home-capture-tools .controls { margin-top: 12px; }
+#home-capture-tools button, #open-create-pdf { min-height: 44px; }
+#home-qr-value { overflow-wrap: anywhere; }
+#home-assistant-details #assistant-panel { padding-block: 16px 4px; }
+body.companion #assistant-panel > h2,
+body.companion #assistant-panel > p:first-of-type,
+body.companion #assistant-form,
+body.companion #assistant-panel label:has(#assistant-camera-mode),
+body.companion #assistant-preview,
+body.companion #voice-local { display: none; }
+.capture-library { margin-bottom: 20px; }
+.capture-library #open-create-pdf { margin-block: 12px 4px; }
+.capture-library:not(:has(#capture-pdf:not([hidden]))) #photo-library-list input[type=checkbox] { display: none; }
+.capture-library #photo-library-list { padding: 0; list-style: none; }
+.capture-library #photo-library-list li { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.capture-library #photo-library-list details { margin-top: 8px; }
+.capture-library .photo-thumb[src] { width: min(240px, 100%); height: auto; display: block; border-radius: 12px; margin-block: 8px; }
+.capture-library .photo-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-field {
+  position: relative; isolation: isolate; overflow: clip; border: 1px solid var(--line);
+  display: flex; align-items: center; gap: 8px; border-radius: 18px; padding: 4px;
+  background: var(--app-control);
+}
+.ask-field::before {
+  content: ''; position: absolute; z-index: -2; inset: -220%;
+  background: conic-gradient(transparent 26%, var(--app-focus) 32%, var(--accent) 36%, transparent 42%,
+    transparent 76%, var(--accent) 82%, transparent 90%);
+  animation: ask-light 5s linear infinite;
+}
+.ask-field::after { content: ''; position: absolute; z-index: -1; inset: 2px; border-radius: 15px; background: var(--app-surface); }
+@keyframes ask-light { to { transform: rotate(1turn); } }
+.ask-field:focus-within { border-color: var(--app-focus); }
+.ask-field:has(input:focus-visible) { outline: 2px solid var(--app-focus); outline-offset: 2px; }
+.ask-field input:focus-visible { outline: none; }
+body.companion .ask-field input { flex: 1 1 0; min-width: 0; border: 0; background: transparent; font-size: 18px; }
+body.companion .ask-field button { min-height: 44px; border-radius: 12px; padding-inline: 16px; }
+body.companion .ask-field button[type=submit]:not(:disabled):not(#connect):not(#export) {
+  background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650;
+}
+body.companion #home-voice {
+  display: inline-flex; align-items: center; gap: 8px; padding-inline: 12px; white-space: nowrap;
+}
+#home-voice svg { width: 20px; height: 20px; fill: none; }
+body.companion .ask-field #home-voice[aria-pressed=true]:not(:disabled) {
+  color: var(--accent); background: var(--app-well); border-color: var(--accent);
+}
+#home-voice-status { margin: 8px 4px 0; }
+#home-voice-status:empty { display: none; }
+.home-stage { margin: 20px 0 24px; }
+.home-stage.lens { aspect-ratio: 16 / 9; min-height: 0; }
+.home-stage img { object-fit: contain; }
+.home-stage img:not([src]), .home-stage.has-frame .camera-placeholder { display: none; }
+.home-stage .camera-placeholder { display: grid; place-items: center; height: 100%; }
+body.companion .home-stage.nav-active { width: 100%; min-height: 208px; }
+.home-stage.nav-active .camera-placeholder { align-items: end; padding-bottom: 56px; }
+.navigation-hud {
+  position: absolute; inset: 12px 12px auto; z-index: 3; width: min(384px, calc(100% - 24px));
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px;
+  padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--nav-overlay);
+  font-variant-numeric: tabular-nums;
+}
+.navigation-hud svg { width: 40px; height: 40px; color: var(--accent); }
+.navigation-hud small { display: block; color: var(--muted); font-size: 13px; }
+.navigation-hud strong { display: block; font: 700 clamp(16px, 2vw, 24px)/1.2 var(--display); overflow-wrap: anywhere; }
+.navigation-hud svg[hidden] + div { grid-column: 1 / -1; }
+.navigation-hud .navigation-meta { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.navigation-hud #navigation-attribution { white-space: nowrap; }
+#navigation-controls { margin: -8px 0 16px; }
+#navigation-controls .controls { gap: 8px; }
+#navigation-controls p:empty { display: none; }
+.conversation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.conversation-actions button, .tool-icon { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
+.tool-icon { width: 44px; padding: 0; }
+body #open-tablet-nav { padding: 0; }
+#connection-drawer, #activity-detail {
+  color: var(--ink); background: var(--app-surface); border: 1px solid var(--line);
+  padding: 24px; overflow: auto;
+}
+body.companion #connection-drawer:not([open]) { display: none; }
+#connection-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(390px, 100%); max-width: 100%; height: 100%; max-height: 100%; }
+#connection-drawer[open] { animation: connection-slide 180ms ease-out; }
+@keyframes connection-slide { from { transform: translateX(24px); opacity: 0; } }
+#connection-drawer::backdrop, #activity-detail::backdrop { background: var(--app-rail); opacity: .68; }
+.dialog-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+.dialog-heading h2 { margin: 0; }
+#connection-drawer .dialog-heading { margin-bottom: 28px; }
+#connection-drawer .controls { display: grid; gap: 16px; }
+#connection-drawer label { display: grid; gap: 8px; }
+#connection-drawer input { width: 100%; }
+#connection-drawer #connect { justify-self: start; min-width: 112px; min-height: 44px; border-radius: 12px; }
+#connection-secondary {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+  padding-top: 16px; margin-top: 20px; border-top: 1px solid var(--line);
+}
+#connection-secondary button, #connection-drawer .dialog-heading button { min-height: 44px; border-radius: 12px; }
+#connection-feedback:empty { display: none; }
+#activity-detail { width: min(560px, calc(100% - 32px)); border-radius: 20px; }
+#activity-detail h2 { overflow-wrap: anywhere; }
+#activity li { padding: 0; }
+body .workspace #activity button.activity-row { display: flex; align-items: center; width: 100%; text-align: start; gap: 12px; padding: 12px; }
+.activity-row svg { width: 20px; height: 20px; color: var(--accent); flex: none; fill: none; }
+.automation-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 152px)); gap: 12px; }
+body.companion .square-tool { display: grid; place-content: center; justify-items: center; gap: 12px; aspect-ratio: 1; }
+.square-tool svg { color: var(--accent); width: 30px; height: 30px; }
+.shared-thread { margin: 16px 0; padding: 0; list-style: none; }
+.shared-thread li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.shared-thread p { margin: 4px 0; white-space: pre-wrap; }
+.shared-thread small { color: var(--muted); }
 @media (max-width: 420px) {
   body.companion header { gap: 4px; }
-  body.companion .brand { margin-right: 8px; }
-  .home-primary { grid-template-columns: minmax(0, 1fr); }
-  .home-primary button { justify-self: start; }
-  body.companion .home-tools button { padding-inline: 12px; }
+  body.companion .ask-field input { font-size: 16px; padding-inline: 8px; }
+  body.companion .ask-field button, body.companion .ask-field #home-voice { padding-inline: 8px; }
+  body.companion .ask-field #home-voice { gap: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ask-field::before { animation: none; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
 @media print { body.companion .companion-nav, body.companion .home-back { display: none; } }
@@ -267,6 +405,35 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
 <svg class="icon-definitions" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="nav-arrow-forward" viewBox="0 0 24 24">
+    <path d="M12 5.5V19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M18 11C18 11 13.5811 5.00001 12 5C10.4188 4.99999 6 11 6 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-left" viewBox="0 0 24 24">
+    <path d="M5.5 12.002H19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M10.9999 18.002C10.9999 18.002 4.99998 13.583 4.99997 12.0019C4.99996 10.4208 11 6.00195 11 6.00195" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-right" viewBox="0 0 24 24">
+    <path d="M18.5 12L4.99997 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M13 18C13 18 19 13.5811 19 12C19 10.4188 13 6 13 6" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-slight-left" viewBox="0 0 24 24">
+    <path d="M15 6.65032C15 6.65032 8.06166 6.10759 7.08461 7.08463C6.10755 8.06167 6.65037 15 6.65037 15M7.5 7.5L17.5 17.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-slight-right" viewBox="0 0 24 24">
+    <path d="M9 6.65032C9 6.65032 15.9383 6.10759 16.9154 7.08463C17.8924 8.06167 17.3496 15 17.3496 15M16.5 7.5L6.5 17.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-u-left" viewBox="0 0 24 24">
+    <path d="M11 6H15.5C17.9853 6 20 8.01472 20 10.5C20 12.9853 17.9853 15 15.5 15H4" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M6.99998 12C6.99998 12 4.00001 14.2095 4 15C3.99999 15.7906 7 18 7 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-u-right" viewBox="0 0 24 24">
+    <path d="M13 6H8.5C6.01472 6 4 8.01472 4 10.5C4 12.9853 6.01472 15 8.5 15H20" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M17 12C17 12 20 14.2095 20 15C20 15.7906 17 18 17 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="nav-arrow-arrived" viewBox="0 0 24 24">
+    <path d="M5.0249 21C5.04385 19.2643 5.04366 17.5541 5.0366 15.9209M5.0366 15.9209C5.01301 10.4614 4.91276 5.86186 5.19475 4.04271C5.5611 1.67939 9.39301 3.82993 13.9703 5.59842L16.0328 6.48729C17.5508 7.1415 19.7187 8.30352 18.7662 9.66084C18.3738 10.22 17.56 10.8596 16.0575 11.567L5.0366 15.9209Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
   <symbol id="icon-add" viewBox="0 0 24 24">
     <path d="M12.001 4.00101V20.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
     <path d="M20.001 12.001L4.00098 12.001" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
@@ -331,10 +498,41 @@ SOFTWARE.
     <path d="M6.006 5.5H2.00781M2.00781 5.5V2M2.00781 5.5V12C2.00781 13.1037 1.85651 14.4679 2.89627 15.1629C3.40049 15.5 4.1024 15.5 5.50623 15.5M14.0024 15.5H16.0015M19.0001 12.5V9.5C19.0001 7.61438 19.0001 6.67157 18.4146 6.08579C17.8291 5.5 16.8867 5.5 15.0019 5.5H14.0024" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
     <path d="M22.0001 22C21.0682 22 20.6023 22 20.2348 21.8695C19.7447 21.6955 19.3554 21.3618 19.1524 20.9417C19.0001 20.6267 19.0001 20.2273 19.0001 19.4286V19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
   </symbol>
+  <symbol id="icon-connection" viewBox="0 0 24 24">
+    <path d="M9.14339 10.691L9.35031 10.4841C11.329 8.50532 14.5372 8.50532 16.5159 10.4841C18.4947 12.4628 18.4947 15.671 16.5159 17.6497L13.6497 20.5159C11.671 22.4947 8.46279 22.4947 6.48405 20.5159C4.50532 18.5372 4.50532 15.329 6.48405 13.3503L6.9484 12.886" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+    <path d="M17.0516 11.114L17.5159 10.6497C19.4947 8.67095 19.4947 5.46279 17.5159 3.48405C15.5372 1.50532 12.329 1.50532 10.3503 3.48405L7.48405 6.35031C5.50532 8.32904 5.50532 11.5372 7.48405 13.5159C9.46279 15.4947 12.671 15.4947 14.6497 13.5159L14.8566 13.309" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="icon-camera-on" viewBox="0 0 24 24">
+    <path d="M2 11C2 7.70017 2 6.05025 3.02513 5.02513C4.05025 4 5.70017 4 9 4H10C13.2998 4 14.9497 4 15.9749 5.02513C17 6.05025 17 7.70017 17 11V13C17 16.2998 17 17.9497 15.9749 18.9749C14.9497 20 13.2998 20 10 20H9C5.70017 20 4.05025 20 3.02513 18.9749C2 17.9497 2 16.2998 2 13V11Z" stroke="currentColor" stroke-width="1.5"/>
+    <path d="M17 8.90585L17.1259 8.80196C19.2417 7.05623 20.2996 6.18336 21.1498 6.60482C22 7.02628 22 8.42355 22 11.2181V12.7819C22 15.5765 22 16.9737 21.1498 17.3952C20.2996 17.8166 19.2417 16.9438 17.1259 15.198L17 15.0941" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="icon-camera-off" viewBox="0 0 24 24">
+    <path d="M2.00189 1.99988L21.9772 21.9999" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+    <path d="M16.8516 16.8677C16.7224 17.8061 16.4665 18.4668 15.9595 18.9744C14.9356 19.9996 13.2877 19.9996 9.992 19.9996H8.99323C5.69749 19.9996 4.04961 19.9996 3.02575 18.9744C2.00189 17.9493 2.00189 16.2994 2.00189 12.9996V10.9996C2.00189 7.69971 2.00189 6.04979 3.02575 5.02466C3.36827 4.68172 3.78062 4.45351 4.30114 4.30164" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/>
+    <path d="M8.23627 4.0004C8.47815 3.99988 8.72995 3.99988 8.99217 3.99988H9.99093C13.2867 3.99988 14.9346 3.99988 15.9584 5.02501C16.9822 6.05013 16.9822 7.70005 16.9822 10.9999V12.7573M16.9822 9.2313L19.3018 7.52901C20.7729 6.54061 21.4489 7.17184 21.6674 7.64835C22.1191 8.92801 21.9768 11.3935 21.9768 14.5416C21.8703 16.5549 21.5952 16.7718 21.3137 16.9938L21.3107 16.9961" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="icon-microphone-on" viewBox="0 0 24 24">
+    <path d="M7 6.5C7 4.01472 9.01472 2 11.5 2C13.9853 2 16 4.01472 16 6.5V11.5C16 13.9853 13.9853 16 11.5 16C9.01472 16 7 13.9853 7 11.5V6.5Z" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M11.5 19H11.0828C7.57267 19 4.57706 16.4623 4 13M11.5 19H11.9172C15.4273 19 18.4229 16.4623 19 13M11.5 19V22" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="icon-microphone-off" viewBox="0 0 24 24">
+    <path d="M8.1572 4.1572C8.94761 2.86349 10.373 2 12 2C14.4853 2 16.5 4.01472 16.5 6.5V11.5C16.5 11.8111 16.4684 12.1149 16.4083 12.4083M7.5 7.5V11.5C7.5 13.9853 9.51472 16 12 16C13.1154 16 14.136 15.5942 14.9222 14.9222" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M2 2L22 22" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M12 19H11.5828C8.07267 19 5.07706 16.4623 4.5 13M12 19H12.4172C14.2325 19 15.9102 18.3213 17.1869 17.1869M12 19V22M19.5 13C19.3878 13.6733 19.1841 14.3116 18.903 14.903" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
+  <symbol id="icon-nav-menu" viewBox="0 0 24 24">
+    <path d="M4 5L20 5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M4 12L20 12" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+    <path d="M4 19L20 19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
 </svg>
 <main>
 <header>
-  <span class="brand"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-glasses"/></svg>Hey GIG</span>
+  <button class="companion-only tool-icon" type="button" id="open-tablet-nav" aria-label="Open navigation"
+    aria-haspopup="dialog" aria-controls="tablet-nav-drawer" title="Open navigation">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-nav-menu"/></svg>
+  </button>
+  <span class="brand desktop-brand"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-glasses"/></svg>Hey GIG</span>
   <details id="connection" open>
     <summary>Connection</summary>
     <div class="controls">
@@ -343,25 +541,83 @@ SOFTWARE.
       <button type="button" id="backend-settings" hidden>Backend address</button>
     </div>
   </details>
+  <button class="companion-only tool-icon" type="button" id="open-connection" aria-label="Glasses connection" aria-haspopup="dialog" title="Glasses connection"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-connection"/></svg></button>
   <button id="stop" disabled>Stop preview</button>
-  <button id="privacy" disabled>Pause camera and mic</button>
+  <div class="privacy-controls" role="group" aria-label="Camera and microphone controls">
+    <button id="camera-privacy" class="tool-icon" type="button" aria-label="Pause camera" aria-pressed="false" title="Pause camera" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-camera-on"/></svg>
+    </button>
+    <button id="microphone-privacy" class="tool-icon" type="button" aria-label="Mute microphone" aria-pressed="false" title="Mute microphone" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-microphone-on"/></svg>
+    </button>
+  </div>
 </header>
 <div class="intro"><button class="companion-only home-back" data-go="home" hidden type="button">Back to Home</button><h1 tabindex="-1">Document scanner</h1><p id="intro-copy">Capture pages and export one searchable PDF.</p><p id="connection-status" role="status">Disconnected</p></div>
-<section class="companion-only" data-screen="home" hidden aria-labelledby="home-assistant">
-  <div class="home-primary">
-    <div><h2 id="home-assistant">Assistant</h2><p>Ask a question, set a reminder, or plan a project.</p></div>
-    <button class="lead-tool" type="button" data-go="assistant">Open Assistant</button>
+<section class="companion-only" data-screen="home" hidden aria-label="Home">
+  <form class="ask-field" id="home-ask" role="search">
+    <label class="visually-hidden" for="home-question">Ask GIG</label>
+    <input type="search" id="home-question" maxlength="400" placeholder="Ask GIG..." required>
+    <button type="submit">Ask</button>
+    <button type="button" id="home-voice" aria-pressed="false" aria-describedby="home-voice-status">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-microphone-on"/></svg><span>Voice</span>
+    </button>
+  </form>
+  <p id="home-voice-status" role="status"></p>
+  <figure class="lens home-stage" id="home-stage">
+    <span class="camera-placeholder">Waiting for the glasses camera</span>
+    <img data-src="/frame/reading" id="home-camera" alt="Live view from the glasses camera">
+    <figcaption>Glasses camera <span id="home-camera-state">Offline</span></figcaption>
+    <div id="navigation-hud" class="navigation-hud" aria-label="Navigation" hidden>
+      <svg id="navigation-arrow" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use></use></svg>
+      <div>
+        <small id="navigation-mode"></small>
+        <strong id="navigation-instruction" aria-live="polite"></strong>
+        <div class="navigation-meta">
+          <small id="navigation-distance"></small>
+          <small id="navigation-eta"></small>
+          <small id="navigation-attribution" translate="no" hidden>Google Maps</small>
+        </div>
+      </div>
+    </div>
+  </figure>
+  <details id="home-capture-tools">
+    <summary>Capture &amp; documents</summary>
+    <div class="controls">
+      <button id="home-capture-photo" type="button" disabled>Capture photo</button>
+      <button type="button" data-go="library">Open library</button>
+    </div>
+    <p id="home-capture-status" role="status"></p>
+  </details>
+  <p id="home-qr-value" role="status" hidden></p>
+  <div id="navigation-controls" hidden>
+    <p id="navigation-warning" hidden></p>
+    <p id="navigation-status" role="status"></p>
+    <div class="controls">
+      <button id="navigation-live" type="button" hidden>Start live guidance</button>
+      <button id="navigation-previous" type="button">Previous step</button>
+      <button id="navigation-next" type="button">Next step</button>
+      <button id="navigation-close" type="button">End guidance</button>
+    </div>
   </div>
-  <div class="home-section"><h2>Workspace</h2><div class="home-tools">
-    <button type="button" data-go="scanner"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-scanner"/></svg><span>Scanner</span></button>
-    <button type="button" data-go="translation"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-translation"/></svg><span>Translate</span></button>
-    <button type="button" data-go="library"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-library"/></svg><span>Library</span></button>
-    <button type="button" data-go="approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-approvals"/></svg><span>Approvals</span></button>
-    <button type="button" data-go="calls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg><span>Calls</span></button>
-    <button type="button" data-go="maps"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg><span>Maps</span></button>
-    <button type="button" data-go="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tools"/></svg><span>Tools</span></button>
-  </div></div>
+  <div class="conversation-actions">
+    <button type="button" data-prompt="Call "><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg> Draft a call</button>
+    <button type="button" data-prompt="Directions from "><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg> Get directions</button>
+    <button id="navigation-replay" type="button">Replay navigation</button>
+  </div>
+  <p id="home-reply" role="status"></p>
+  <button id="home-review" hidden type="button" data-go="assistant">Review response</button>
+  <ul class="shared-thread" id="home-thread" aria-label="Conversation since opening the app" hidden></ul>
+  <details id="home-assistant-details">
+    <summary>Voice settings and response details</summary>
+  </details>
 </section>
+<dialog class="companion-only" id="connection-drawer" aria-labelledby="connection-title">
+  <div class="dialog-heading"><h2 id="connection-title">Glasses connection</h2>
+    <form method="dialog"><button>Close</button></form></div>
+  <div id="connection-fields"></div>
+  <div id="connection-secondary" aria-label="Connection options"></div>
+  <p id="connection-feedback" role="status"></p>
+</dialog>
 <div data-screen="scanner">
 <div class="scan-layout">
 <div class="views">
@@ -398,7 +654,21 @@ SOFTWARE.
 <p id="workspace-status" role="status"></p>
 <div class="workspace">
   <section data-screen="library">
-    <div class="create-row"><h2>Library</h2>
+    <details class="companion-only capture-library" id="capture-library" open>
+      <summary>Captured photos</summary>
+      <button class="companion-only" id="open-create-pdf" type="button" aria-controls="capture-pdf" aria-expanded="false">Create PDF</button>
+      <form id="capture-pdf" hidden>
+        <p id="capture-selection" role="status">Select photos in the order you want them in the PDF.</p>
+        <label>Page treatment <select id="capture-pdf-mode">
+          <option value="document">Extract the paper</option>
+          <option value="photo">Keep the full photo</option>
+        </select></label>
+        <button type="submit" disabled>Create PDF</button>
+      </form>
+      <p id="photo-library-status" role="status"></p>
+      <ul id="photo-library-list"></ul>
+    </details>
+    <div class="create-row"><h2>PDFs</h2>
       <button class="create-button" type="button" data-editor="delivery-form" aria-controls="delivery-form" aria-expanded="false" aria-label="Upload or share a scan" title="Upload or share a scan"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
     </div>
       <form id="delivery-form" class="call-form" hidden>
@@ -421,18 +691,27 @@ SOFTWARE.
   <section data-screen="activity"><h2>Timeline</h2>
     <label>Event type
       <select id="activity-filter"><option value="all">All events</option><option value="research">Research</option><option value="documents">Documents</option>
-      <option value="shares">Sharing</option><option value="reminders">Reminders</option><option value="routines">Routines</option><option value="calls">Calls</option><option value="privacy">Privacy</option></select>
+      <option value="shares">Sharing</option><option value="reminders">Reminders</option><option value="routines">Routines</option><option value="calls">Calls</option><option value="maps">Maps</option><option value="privacy">Privacy</option></select>
     </label>
     <ul id="activity"></ul>
-    <details id="evidence-panel"><summary>Saved research</summary>
-      <label>Search saved research <input id="evidence-search" type="search"></label>
-      <ul id="evidence-list"></ul>
-    </details>
+    <dialog id="activity-detail" aria-labelledby="activity-title">
+      <div class="dialog-heading"><h2 id="activity-title">Activity details</h2>
+        <form method="dialog"><button>Close</button></form></div>
+      <p id="activity-date"></p>
+      <h3 id="activity-sources-title" hidden>Sources</h3>
+      <ul id="activity-sources"></ul>
+    </dialog>
   </section>
 </div>
 <div class="workspace organize">
+  <section class="companion-only" data-screen="automations" hidden aria-label="Automation categories">
+    <div class="automation-tiles">
+      <button class="square-tool" type="button" data-go="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-activity"/></svg>Reminders</button>
+      <button class="square-tool" type="button" data-go="routines"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-routines"/></svg>Routines</button>
+    </div>
+  </section>
   <section data-screen="reminders">
-    <div class="controls companion-only"><button type="button" data-go="routines">Saved routines</button></div>
+
     <div class="create-row"><h2>Schedule</h2>
       <button class="create-button" type="button" data-editor="reminder-form" aria-controls="reminder-form" aria-expanded="false" aria-label="Create reminder" title="Create reminder"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
     </div>
@@ -445,7 +724,7 @@ SOFTWARE.
     <ul id="reminders"></ul>
   </section>
   <section data-screen="routines">
-    <div class="controls companion-only"><button type="button" data-go="reminders">Reminders</button></div>
+
     <div class="create-row"><h2>Saved routines</h2>
       <button class="create-button" type="button" data-editor="routine-form" aria-controls="routine-form" aria-expanded="false" aria-label="Create routine" title="Create routine"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
     </div>
@@ -461,8 +740,8 @@ SOFTWARE.
   </section>
 </div>
 <div class="workspace">
-  <section data-screen="assistant">
-    <h2>Local assistant</h2>
+  <section id="assistant-panel" data-screen="assistant">
+    <h2>Conversation</h2>
     <p>Ask about a scan, set a reminder, draft a call, or say “Plan a project”.</p>
     <div class="controls">
       <button id="voice-local" type="button" disabled>Local conversation</button>
@@ -604,6 +883,7 @@ SOFTWARE.
     <h2>Plan directions</h2>
     <form id="maps-form" class="call-form">
       <label>From <input id="maps-origin" required maxlength="200"></label>
+      <label class="companion-only" hidden id="maps-location-label"><span><input id="maps-use-location" type="checkbox"> Use my location as the starting point</span></label>
       <label>To <input id="maps-destination" required maxlength="200"></label>
       <label>Travel mode <select id="maps-mode">
         <option value="walking">Walk</option><option value="driving">Drive</option>
@@ -618,7 +898,11 @@ SOFTWARE.
       <p id="route-instruction" role="status"></p>
       <div class="controls"><button id="route-back">Previous step</button><button id="route-next">Next step</button></div>
     </div>
-    <a id="maps-link" hidden rel="noopener noreferrer">Open in Google Maps</a>
+    <p id="maps-warning" hidden></p>
+    <div class="controls">
+      <button id="maps-camera-route" type="button" hidden>Show on camera</button>
+      <a id="maps-link" hidden rel="noopener noreferrer">Open in Google Maps</a>
+    </div>
   </section>
 </div>
 <nav class="app-nav" aria-label="Hey GIG screens" hidden>
@@ -634,25 +918,72 @@ SOFTWARE.
   <button type="button" data-view="library">Library</button>
   <button type="button" data-view="approvals">Approvals</button>
 </nav>
-<nav class="companion-nav companion-only" aria-label="Hey GIG tablet navigation">
-  <div>
-    <button type="button" data-go="home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-home"/></svg>Home</button>
-    <button type="button" data-go="activity" data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-activity"/></svg>Activity</button>
-    <button type="button" data-go="routines" data-tab="routines"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-routines"/></svg>Automations</button>
+<nav class="companion-nav companion-only" id="tablet-nav" aria-label="Hey GIG tablet navigation">
+  <span class="brand"><svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-glasses"/></svg>Hey GIG</span>
+  <div class="nav-group">
+    <ul aria-label="Start">
+      <li><button type="button" data-go="home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-home"/></svg><span>Home</span></button></li>
+    </ul>
+  </div>
+  <div class="nav-group">
+    <h2 id="nav-documents">Documents</h2>
+    <ul aria-labelledby="nav-documents">
+      <li><button type="button" data-go="library" data-tab="library"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-library"/></svg><span>Library</span></button></li>
+    </ul>
+  </div>
+  <div class="nav-group">
+    <h2 id="nav-assist">Assist</h2>
+    <ul aria-labelledby="nav-assist">
+      <li><button type="button" data-go="translation" data-tab="translation"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-translation"/></svg><span>Translate</span></button></li>
+      <li><button type="button" data-go="maps" data-tab="maps"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg><span>Directions</span></button></li>
+      <li><button type="button" data-go="calls" data-tab="calls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg><span>Calls</span></button></li>
+      <li><button type="button" data-go="tools" data-tab="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tools"/></svg><span>Research &amp; vision</span></button></li>
+    </ul>
+  </div>
+  <div class="nav-group">
+    <h2 id="nav-workspace">Workspace</h2>
+    <ul aria-labelledby="nav-workspace">
+      <li><button type="button" data-go="approvals" data-tab="approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-approvals"/></svg><span>Approvals</span><span class="nav-count" id="pending-approvals" hidden aria-hidden="true"></span></button></li>
+      <li><button type="button" data-go="activity" data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-activity"/></svg><span>Activity</span></button></li>
+      <li><button type="button" data-go="automations" data-tab="automations"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-routines"/></svg><span>Automations</span></button></li>
+    </ul>
   </div>
 </nav>
+<dialog class="companion-only" id="tablet-nav-drawer" aria-label="Hey GIG navigation">
+  <form method="dialog"><button autofocus>Close</button></form>
+</dialog>
 </main>
 <script>
 const byId = id => document.getElementById(id);
 const companion = new URLSearchParams(location.search).has('companion');
 if (companion) {
   document.body.classList.add('companion');
-  byId('connection').querySelector('.controls').append(byId('stop'));
-  byId('connection').open = false;
-
+  const fields = byId('connection').querySelector('.controls');
+  byId('connection-fields').append(fields);
+  byId('connection-secondary').append(byId('backend-settings'), byId('stop'));
+  byId('stop').textContent = 'Disconnect';
+  byId('connection').hidden = true;
+  const sidebar = byId('tablet-nav');
+  const drawer = byId('tablet-nav-drawer');
+  const wide = matchMedia('(min-width: 740px)');
+  const placeNavigation = () => {
+    if (wide.matches) {
+      if (drawer.open) drawer.close();
+      document.querySelector('main').prepend(sidebar);
+    } else {
+      drawer.append(sidebar);
+    }
+  };
+  placeNavigation();
+  wide.addEventListener('change', placeNavigation);
+  byId('open-tablet-nav').onclick = () => drawer.showModal();
+  byId('open-connection').onclick = () => byId('connection-drawer').showModal();
+  const panel = byId('assistant-panel');
+  panel.removeAttribute('data-screen');
+  byId('home-assistant-details').append(panel);
 }
 const nav = document.querySelector('.app-nav');
-let activity = [];
+let activity;
 let assistantBusy = false;
 let liveConversation;
 let cloudVoiceAvailable = false;
@@ -660,14 +991,31 @@ let voicePlan;
 let voicePlanVersion = 0;
 let voiceDecisionBusy = false;
 function showScreen(view, scroll = true) {
+  const responseDetails = companion && view === 'assistant';
+  if (companion && view === 'scanner') {
+    view = 'home';
+    byId('home-capture-tools').open = true;
+  }
+  if (responseDetails) {
+    view = 'home';
+    byId('home-assistant-details').open = true;
+  }
   const selected = nav.querySelector(`[data-view="${view}"]`);
-  const tab = view === 'activity' ? 'activity' : ['routines', 'reminders'].includes(view) ? 'routines' : 'home';
-  const titles = { home: 'Home', routines: 'Automations' };
+  const tab = ['routines', 'reminders'].includes(view) ? 'automations' : view;
+  const titles = { home: 'Home', automations: 'Automations', assistant: 'Ask GIG', tools: 'Research & vision', maps: 'Directions' };
   const heading = document.querySelector('h1');
   heading.textContent = companion ? (titles[view] || selected?.textContent) : selected?.textContent;
-  document.querySelector('.home-back').hidden = !companion || view === 'home' || tab !== 'home';
+  document.body.dataset.screenCurrent = view;
+  if (view !== 'home' && companion) pauseNavigationTracking('Live guidance paused. Start again on Home.');
+  const back = document.querySelector('.home-back');
+  back.hidden = !companion || !['routines', 'reminders'].includes(view);
+  if (!back.hidden) {
+    back.textContent = 'Back to Automations';
+    back.onclick = () => showScreen('automations');
+  }
+  byId('connection-status').hidden = companion && view !== 'home';
   for (const button of document.querySelectorAll('[data-tab]')) {
-    if (button.dataset.tab === tab) button.setAttribute('aria-current', 'page');
+    if (button.dataset.tab === tab) button.setAttribute('aria-current', view === tab ? 'page' : 'location');
     else button.removeAttribute('aria-current');
   }
   byId('intro-copy').hidden = view !== 'scanner';
@@ -685,13 +1033,22 @@ function showScreen(view, scroll = true) {
     window.scrollTo(0, 0);
     heading.focus({ preventScroll: true });
   }
+  if (responseDetails) {
+    const details = byId('home-assistant-details');
+    details.scrollIntoView({ block: 'start' });
+    details.querySelector('summary').focus({ preventScroll: true });
+  }
+  if (companion && view === 'library' && connectionState === 'Connected') refreshCapturedPhotos();
 }
 nav.hidden = false;
 for (const button of nav.querySelectorAll('button')) {
   button.onclick = () => showScreen(button.dataset.view);
 }
 for (const button of document.querySelectorAll('[data-go]')) {
-  button.onclick = () => showScreen(button.dataset.go);
+  button.onclick = () => {
+    if (button.matches('[data-tab]') && byId('tablet-nav-drawer').open) byId('tablet-nav-drawer').close();
+    showScreen(button.dataset.go);
+  };
 }
 showScreen(companion ? 'home' : 'scanner', false);
 if (window.HeyGigDevice?.settings) {
@@ -702,6 +1059,30 @@ if (window.HeyGigDevice?.settings) {
 const cameras = ['scene', 'reading'];
 let privacyPaused = false;
 let privacyEpoch;
+let microphonePaused = false;
+let microphoneEpoch;
+let privacyRequestPending = false;
+const privacyControls = {
+  camera: { button: byId('camera-privacy'), titles: ['Pause camera', 'Resume camera'] },
+  microphone: { button: byId('microphone-privacy'), titles: ['Mute microphone', 'Unmute microphone'] }
+};
+function renderPrivacyControls() {
+  for (const [device, { button, titles }] of Object.entries(privacyControls)) {
+    const paused = device === 'camera' ? privacyPaused : microphonePaused;
+    button.disabled = connectionState !== 'Connected' || privacyRequestPending;
+    button.setAttribute('aria-pressed', String(paused));
+    button.title = titles[Number(paused)];
+    button.querySelector('use').setAttribute('href', '#icon-' + device + (paused ? '-off' : '-on'));
+  }
+}
+function renderApprovalCount(count) {
+  const badge = byId('pending-approvals');
+  const button = badge.closest('button');
+  badge.hidden = !count;
+  badge.textContent = count;
+  if (count) button.setAttribute('aria-label', `Approvals, ${count} pending`);
+  else button.removeAttribute('aria-label');
+}
 function discardDrafts() {
   for (const image of byId('pages').querySelectorAll('img')) URL.revokeObjectURL(image.src);
   byId('pages').replaceChildren();
@@ -711,15 +1092,8 @@ function discardDrafts() {
   extractedPages = [];
   byId('extraction-pages').replaceChildren();
   byId('extraction').hidden = true;
-  byId('assistant-transcript').textContent = '';
-  byId('assistant-answer').textContent = '';
+  if (!byId('assistant-frame-evidence').hidden) byId('assistant-answer').textContent = '';
   byId('assistant-frame-evidence').hidden = true;
-  byId('assistant-documents').replaceChildren();
-  byId('assistant-documents').hidden = true;
-  byId('assistant-drive-link').hidden = true;
-  byId('assistant-delivery').hidden = true;
-  byId('project-brief').hidden = true;
-  byId('project-markdown').value = '';
   byId('vision-result').textContent = '';
   updateScanActions();
 }
@@ -748,6 +1122,9 @@ function clear(camera, message) {
   byId(camera).closest('.lens').classList.remove('has-frame');
   byId(camera + '-state').textContent = message;
   if (camera === 'reading') {
+    byId('home-camera').removeAttribute('src');
+    byId('home-stage').classList.remove('has-frame');
+    byId('home-camera-state').textContent = message;
     byId('translation-camera').removeAttribute('src');
     byId('assistant-camera').removeAttribute('src');
     byId('translation-live-caption').hidden = true;
@@ -758,6 +1135,7 @@ function clear(camera, message) {
 }
 
 async function update(camera, signal, headers) {
+  const cameraEpoch = privacyEpoch;
   try {
     const response = await fetch(byId(camera).dataset.src, { signal, headers, cache: 'no-store' });
     if (!response.ok) {
@@ -765,7 +1143,7 @@ async function update(camera, signal, headers) {
       throw new Error(message || 'Camera request failed');
     }
     const blob = await response.blob();
-    if (signal.aborted || privacyPaused || connectionState !== 'Connected') return;
+    if (signal.aborted || privacyPaused || privacyEpoch !== cameraEpoch || connectionState !== 'Connected') return;
     if (live.has(camera)) URL.revokeObjectURL(live.get(camera).url);
     const url = URL.createObjectURL(blob);
     live.set(camera, { blob, url });
@@ -773,6 +1151,10 @@ async function update(camera, signal, headers) {
     byId(camera).closest('.lens').classList.add('has-frame');
     byId(camera + '-state').textContent = 'Live';
     if (camera === 'reading') {
+      if (companion && document.body.dataset.screenCurrent === 'home') inspectHomeQr(blob, signal, headers);
+      byId('home-camera').src = url;
+      byId('home-stage').classList.add('has-frame');
+      byId('home-camera-state').textContent = 'Live';
       byId('translation-camera').src = url;
       if (byId('assistant-camera-mode').checked) byId('assistant-camera').src = url;
       updateScanActions();
@@ -787,10 +1169,19 @@ function setConnectionState(state) {
   if (connectionState === state) return;
   connectionState = state;
   byId('connection-status').textContent = state;
-  byId('privacy').disabled = state !== 'Connected';
+  updateHomeCapture();
+  if (state === 'Connected' &&
+      byId('home-voice-status').textContent === 'Voice stopped because the connection was lost.') {
+    byId('home-voice-status').textContent = '';
+  }
+  renderPrivacyControls();
   updateTranslationButtons();
-  if (state === 'Disconnected') cameras.forEach(camera => clear(camera, 'Offline'));
-  if (state === 'Disconnected') endConversation('Disconnected');
+  if (state === 'Disconnected') {
+    renderApprovalCount(0);
+    pauseNavigationTracking('Live guidance paused while disconnected.');
+    cameras.forEach(camera => clear(camera, 'Offline'));
+    endConversation('Voice stopped because the connection was lost.');
+  }
   refreshVoiceUI();
   renderVoicePlan(voicePlan);
 }
@@ -810,7 +1201,7 @@ async function connect() {
   if (session) return;
   const token = byId('token').value.trim();
   if (!token) {
-    byId('workspace-status').textContent = 'Enter the access token from Mac Terminal.';
+    (companion ? byId('connection-feedback') : byId('workspace-status')).textContent = 'Enter your Hey GIG access token.';
     byId('token').focus();
     return;
   }
@@ -848,6 +1239,7 @@ function selectedPages() {
 }
 
 function updateScanActions() {
+  updateHomeCapture();
   byId('read-qr').disabled = readingQr || privacyPaused || !live.has('reading');
   byId('page-count').textContent = pages.size;
   byId('capture').disabled = capturing || !live.has('reading') || pages.size >= pageLimit;
@@ -1028,7 +1420,7 @@ async function downloadFile(blob, filename) {
     setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-const conversationId = (() => {
+const conversationId = companion ? 'hey-gig-shared' : (() => {
   const generated = typeof crypto.randomUUID === 'function' ? crypto.randomUUID()
     : Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   try {
@@ -1045,7 +1437,7 @@ function ocrHeaders() {
 async function workspaceRequest(path, data, signal) {
   const headers = { ...ocrHeaders(), 'X-GIG-Conversation': conversationId };
   if (activeDocument) headers['X-GIG-Active-Document'] = activeDocument;
-  if (privacyEpoch) headers['X-GIG-Privacy-Epoch'] = privacyEpoch;
+  if (microphoneEpoch) headers['X-GIG-Privacy-Epoch'] = microphoneEpoch;
   if (path === '/assistant/text' && byId('assistant-camera-mode').checked) headers['X-GIG-Use-Camera'] = '1';
   const options = { headers, cache: 'no-store', signal };
   if (data) {
@@ -1154,15 +1546,23 @@ formAction('routine-form', '/routines', () => ({
   action: byId('routine-private').checked && byId('routine-action').value !== 'privacy'
     ? ['privacy', byId('routine-action').value] : byId('routine-action').value
 }));
-byId('privacy').onclick = async () => {
-  try {
-    if (!privacyPaused) endConversation('Microphone paused');
-    await workspaceRequest('/privacy', { paused: !privacyPaused });
-    await refreshWorkspace();
-  } catch (error) {
-    byId('workspace-status').textContent = error.message;
-  }
-};
+for (const [device, { button }] of Object.entries(privacyControls)) {
+  button.onclick = async () => {
+    const paused = !(device === 'camera' ? privacyPaused : microphonePaused);
+    privacyRequestPending = true;
+    renderPrivacyControls();
+    try {
+      if (device === 'microphone' && paused) endConversation('Microphone muted');
+      await workspaceRequest('/privacy', { device, paused });
+      await refreshWorkspace();
+    } catch (error) {
+      byId('workspace-status').textContent = error.message;
+    } finally {
+      privacyRequestPending = false;
+      renderPrivacyControls();
+    }
+  };
+}
 
 function renderActivity() {
   const filter = byId('activity-filter').value;
@@ -1170,25 +1570,53 @@ function renderActivity() {
     privacy: /^Privacy:/, documents: /^Saved document /, shares: /^(Share request |Requested approval |Delivery |Drive approval )/,
     research: /^Research saved:/, reminders: /^Reminder /, routines: /^(Routine saved|Ran routine)/, calls: /^Call /
   };
-  let day;
-  renderList('activity', activity.filter(entry => filter === 'all' || prefixes[filter].test(entry.message)),
+  const icons = { privacy: 'tools', documents: 'scanner', shares: 'approvals', research: 'library',
+    reminders: 'activity', routines: 'routines', calls: 'calls', maps: 'maps' };
+  prefixes.maps = /^Route /;
+  renderList('activity', (activity || []).filter(entry => filter === 'all' || prefixes[filter].test(entry.message)),
     (row, entry) => {
-      const date = new Date(entry.created.replace(' ', 'T') + 'Z');
-      const label = date.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
-      if (label !== day) {
-        day = label;
-        const heading = document.createElement('strong');
-        heading.textContent = label;
-        row.classList.add('date-heading');
-        row.append(heading, document.createElement('br'));
-      }
-      const time = document.createElement('time');
-      time.dateTime = date.toISOString();
-      time.textContent = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-      row.append(time, document.createTextNode(entry.message));
+      const type = Object.keys(prefixes).find(key => prefixes[key].test(entry.message));
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'activity-row';
+      button.setAttribute('aria-haspopup', 'dialog');
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 24 24');
+      icon.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', '#icon-' + (icons[type] || 'activity'));
+      icon.append(use);
+      button.append(icon, document.createTextNode(entry.message));
+      button.onclick = () => showActivityDetail(entry, type);
+      row.append(button);
     }, 'No matching events.');
+
 }
 byId('activity-filter').onchange = renderActivity;
+async function showActivityDetail(entry, type) {
+  const trigger = document.activeElement;
+  const dialog = byId('activity-detail');
+  const sources = byId('activity-sources');
+  byId('activity-title').textContent = entry.message;
+  byId('activity-date').textContent = new Date(entry.created.replace(' ', 'T') + 'Z').toLocaleString();
+  byId('activity-sources-title').hidden = true;
+  sources.replaceChildren();
+  dialog.showModal();
+  dialog.addEventListener('close', () => {
+    if (trigger?.isConnected) trigger.focus();
+  }, { once: true });
+  if (type !== 'research') return;
+  dialog.dataset.entry = entry.id;
+  try {
+    const detail = await (await workspaceRequest('/activity/' + entry.id)).json();
+    if (!dialog.open || dialog.dataset.entry !== String(entry.id)) return;
+    byId('activity-sources-title').hidden = false;
+    sourceRows(sources, detail.sources || []);
+  } catch (error) {
+    if (dialog.open && dialog.dataset.entry === String(entry.id)) sources.textContent = error.message;
+  }
+}
+byId('activity-detail').addEventListener('close', () => delete byId('activity-detail').dataset.entry);
 
 function showRoutine(actionName) {
   if (actionName && actionName !== 'privacy') showScreen(actionName === 'scan' ? 'scanner' : actionName);
@@ -1218,29 +1646,6 @@ function sourceRows(target, sources) {
     }
   }, 'No sources.');
 }
-let savedEvidence = [];
-function renderEvidence() {
-  const query = byId('evidence-search').value.trim().toLowerCase();
-  const matching = savedEvidence.filter(entry => JSON.stringify(entry).toLowerCase().includes(query));
-  renderList('evidence-list', matching, (row, entry) => {
-    const label = document.createElement('strong');
-    label.textContent = entry.question || 'Public sources';
-    const nested = document.createElement('ul');
-    row.append(label, nested);
-    sourceRows(nested, entry.sources);
-  }, 'No matching saved research.');
-}
-byId('evidence-panel').ontoggle = async () => {
-  if (!byId('evidence-panel').open) return;
-  try {
-    savedEvidence = await (await workspaceRequest('/research/history')).json();
-    renderEvidence();
-  } catch (error) {
-    byId('evidence-list').textContent = error.message;
-  }
-};
-byId('evidence-search').oninput = renderEvidence;
-
 let lastCalls;
 function updateCallMode() {
   const live = byId('call-mode').value === 'live';
@@ -1388,25 +1793,44 @@ async function refreshWorkspace() {
     const response = await workspaceRequest('/workspace', undefined, request.signal);
     const state = await response.json();
     if (session !== activeSession || revision !== workspaceRevision || request.signal.aborted || !navigator.onLine) return;
-    const changed = privacyEpoch !== undefined && privacyEpoch !== state.privacy.epoch;
-    privacyEpoch = state.privacy.epoch;
-    privacyPaused = state.privacy.paused;
+    const cameraEpoch = state.privacy.camera_epoch ?? state.privacy.epoch;
+    const micEpoch = state.privacy.microphone_epoch ?? state.privacy.epoch;
+    const cameraChanged = privacyEpoch !== undefined && privacyEpoch !== cameraEpoch;
+    const micChanged = microphoneEpoch !== undefined && microphoneEpoch !== micEpoch;
+    privacyEpoch = cameraEpoch;
+    microphoneEpoch = micEpoch;
+    privacyPaused = state.privacy.camera_paused ?? state.privacy.paused;
+    microphonePaused = state.privacy.microphone_paused ?? state.privacy.paused;
     cloudVoiceAvailable = state.cloud_voice === true;
-    if (changed || (privacyPaused && pages.size)) discardDrafts();
-    if (changed || privacyPaused) {
-      endConversation('Microphone paused');
-      clearTranslation();
-      clearVideo();
-      byId('video-file').value = '';
-      byId('video-result').textContent = '';
-      byId('translation-status').textContent = privacyPaused ? 'Microphone paused.' : '';
+    if (cameraChanged || (privacyPaused && pages.size)) discardDrafts();
+    if (cameraChanged || privacyPaused) {
+      byId('home-qr-value').hidden = true;
+      byId('home-qr-value').textContent = '';
+      pauseNavigationTracking('Live guidance paused by camera privacy.');
       byId('vision-result').textContent = '';
       byId('vision-link').hidden = true;
     }
+    if (micChanged || microphonePaused) {
+      endConversation(microphonePaused ? 'Microphone muted' : '');
+      clearTranslation();
+      byId('assistant-transcript').textContent = '';
+      clearAudio(byId('assistant-audio'));
+      byId('translation-status').textContent = microphonePaused ? 'Microphone muted.' : '';
+    }
+    if (cameraChanged || micChanged || privacyPaused || microphonePaused) {
+      clearVideo();
+      byId('video-file').value = '';
+      byId('video-result').textContent = '';
+    }
     updateTranslationButtons();
-
-    byId('privacy').textContent = privacyPaused ? 'Resume camera and mic' : 'Pause camera and mic';
+    renderPrivacyControls();
     if (privacyPaused) cameras.forEach(camera => clear(camera, 'Preview paused'));
+    byId('home-stage').querySelector('.camera-placeholder').textContent =
+      privacyPaused ? 'Camera paused' : 'Waiting for the glasses camera';
+    if (companion) renderApprovalCount(
+      state.deliveries.filter(entry => entry.state === 'pending').length +
+      state.approvals.filter(entry => entry.state === 'pending').length
+    );
     renderList('reminders', state.reminders, (row, reminder) => {
       row.textContent = `${reminder.title} · ${new Date(reminder.due).toLocaleString()}`;
       if (reminder.state === 'due') row.append(' · Due');
@@ -1452,10 +1876,18 @@ async function refreshWorkspace() {
 
     renderCalls(state.phone);
     renderDeliveries(state);
-    activity = state.activity;
-    renderActivity();
+    if (JSON.stringify(activity) !== JSON.stringify(state.activity)) {
+      activity = state.activity;
+      renderActivity();
+    }
+    if (companion) {
+      renderSharedThread(state.conversation || []);
+      if (document.body.dataset.screenCurrent === 'library') refreshCapturedPhotos();
+    }
     if (!byId('connection').dataset.connected) {
       byId('connection').open = false;
+      if (byId('connection-drawer').open) byId('connection-drawer').close();
+      byId('connection-feedback').textContent = '';
       byId('connection').dataset.connected = 'true';
     }
     byId('workspace-status').textContent = '';
@@ -1469,10 +1901,15 @@ async function refreshWorkspace() {
   } catch (error) {
     if (session !== activeSession || revision !== workspaceRevision) return;
     setConnectionState('Disconnected');
+    if (companion && byId('connection-drawer').open && error.status !== 401) {
+      byId('connection-feedback').textContent = 'Could not reach the backend. Check its address and Wi-Fi connection.';
+    }
     if (error.status === 401) {
       stop();
-      byId('connection').open = true;
-      byId('workspace-status').textContent = 'Access token rejected. Enter a new token in Connection.';
+      if (companion && !byId('connection-drawer').open) byId('connection-drawer').showModal();
+      if (!companion) byId('connection').open = true;
+      (companion ? byId('connection-feedback') : byId('workspace-status')).textContent =
+        'Access token rejected. Enter a new token.';
     }
   } finally {
     clearTimeout(deadline);
@@ -1480,11 +1917,271 @@ async function refreshWorkspace() {
   }
 }
 
-async function runAssistant(mode, data) {
+let renderedThread;
+let homeHistoryFloor;
+function renderSharedThread(turns) {
+  const last = turns.at(-1)?.id ?? 0;
+  homeHistoryFloor ??= last;
+  if (renderedThread === last) return;
+  renderedThread = last;
+  const list = byId('home-thread');
+  const sessionTurns = turns.filter(turn => turn.id > homeHistoryFloor);
+  list.hidden = sessionTurns.length === 0;
+  list.replaceChildren();
+  for (const turn of sessionTurns.slice(-8)) {
+    const row = document.createElement('li');
+    const prompt = document.createElement('strong');
+    const channel = document.createElement('small');
+    const answer = document.createElement('p');
+    prompt.textContent = turn.prompt;
+    channel.textContent = turn.source === 'telegram' ? 'Telegram' : 'Hey GIG';
+    answer.textContent = turn.answer;
+    row.append(prompt, document.createElement('br'), channel, answer);
+    if (turn.action?.route?.url) {
+      const link = document.createElement('a');
+      link.href = turn.action.route.url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Open in Google Maps';
+      row.append(link);
+    }
+    if (turn.action?.pdf) {
+      row.append(action('Save PDF', async () => saveAssistantPdf(turn.action.pdf)));
+    }
+    if (turn.action?.call_draft) {
+      const draft = document.createElement('button');
+      draft.type = 'button';
+      draft.textContent = 'Review call draft';
+      draft.onclick = () => fillCallDraft(turn.action.call_draft, true);
+      row.append(draft);
+    }
+    list.append(row);
+  }
+}
+for (const button of document.querySelectorAll('[data-prompt]')) {
+  button.onclick = () => {
+    byId('home-question').value = button.dataset.prompt;
+    byId('home-question').focus();
+  };
+}
+byId('home-ask').onsubmit = async event => {
+  event.preventDefault();
+  const input = byId('home-question');
+  const status = byId('home-reply');
+  const review = byId('home-review');
+  const button = event.currentTarget.querySelector('button');
+  if (connectionState !== 'Connected') {
+    byId('connection-drawer').showModal();
+    return;
+  }
+  if (!input.value.trim()) return;
+  if (assistantBusy || liveConversation) {
+    status.textContent = 'Finish the current conversation first.';
+    return;
+  }
+  button.disabled = true;
+  review.hidden = true;
+  status.textContent = 'Checking your request…';
+  try {
+    const result = await runAssistant('text', { command: input.value.trim() }, true);
+    if (!result) {
+      status.textContent = byId('assistant-answer').textContent;
+      return;
+    }
+    input.value = '';
+    status.textContent = result.pending ? 'Reply in the Ask field to continue.' : '';
+    if (result.pending) input.focus();
+    review.hidden = !(result.view || result.delivery || result.voice_plan || result.page ||
+      result.document_sources?.length || result.drive_link || result.project_brief || result.frames_used || result.pdf);
+    await refreshWorkspace();
+  } finally {
+    button.disabled = false;
+  }
+};
+function fillCallDraft(draft, open) {
+  byId('call-form').reset();
+  byId('call-recipient').value = draft.recipient;
+  byId('call-task').value = draft.task;
+  updateCallMode();
+  if (open) {
+    showScreen('calls');
+    setEditorOpen('call-editor', true);
+    byId('call-task').focus();
+  }
+}
+
+async function saveAssistantPdf(documentId) {
+  const result = await workspaceRequest('/library/' + documentId);
+  await downloadFile(await result.blob(), `hey-gig-${documentId}.pdf`);
+}
+
+let homeCaptureBusy = false;
+let homeQrBusy = false;
+let lastHomeQrCheck = 0;
+let photoFingerprint;
+let photoRefreshBusy = false;
+const selectedCaptures = new Set();
+function updateHomeCapture() {
+  byId('home-capture-photo').disabled = homeCaptureBusy || privacyPaused ||
+    connectionState !== 'Connected' || !live.has('reading');
+}
+
+async function inspectHomeQr(blob, signal, headers) {
+  const now = performance.now();
+  if (homeQrBusy || now - lastHomeQrCheck < 1400) return;
+  lastHomeQrCheck = now;
+  homeQrBusy = true;
+  const epoch = privacyEpoch;
+  try {
+    const response = await fetch('/scan/qr', { method: 'POST', headers, body: blob, signal });
+    if (!response.ok || privacyPaused || epoch !== privacyEpoch) return;
+    const data = await response.json();
+    const value = data.text || '';
+    const label = byId('home-qr-value');
+    label.hidden = !value;
+    label.textContent = value ? 'QR code: ' + value : '';
+  } catch (_) { /* The ordinary frame loop reports connection errors. */ }
+  finally { homeQrBusy = false; }
+}
+
+byId('home-capture-photo').onclick = async () => {
+  if (homeCaptureBusy) return;
+  homeCaptureBusy = true;
+  updateHomeCapture();
+  const status = byId('home-capture-status');
+  status.textContent = 'Saving photo…';
+  try {
+    await workspaceRequest('/captures', {});
+    status.textContent = 'Photo saved in Library. Text and image analysis are running.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    homeCaptureBusy = false;
+    updateHomeCapture();
+  }
+};
+
+const captureForm = byId('capture-pdf');
+function renderCaptureSelection() {
+  const count = selectedCaptures.size;
+  byId('capture-selection').textContent = count
+    ? `${count} photo${count === 1 ? '' : 's'} selected in tap order.`
+    : 'Select photos below in the order you want them in the PDF.';
+  captureForm.querySelector('button').disabled = count === 0;
+}
+byId('open-create-pdf').onclick = () => {
+  captureForm.hidden = !captureForm.hidden;
+  byId('open-create-pdf').setAttribute('aria-expanded', String(!captureForm.hidden));
+  byId('capture-library').open = true;
+  if (!captureForm.hidden) captureForm.scrollIntoView({ block: 'nearest' });
+};
+
+async function refreshCapturedPhotos() {
+  if (photoRefreshBusy) return;
+  photoRefreshBusy = true;
+  try {
+    const photos = await (await workspaceRequest('/captures')).json();
+    const fingerprint = JSON.stringify(photos);
+    if (fingerprint === photoFingerprint) return;
+    photoFingerprint = fingerprint;
+    const list = byId('photo-library-list');
+    const opened = new Set(Array.from(list.querySelectorAll('details[open]'), detail => detail.dataset.capture));
+    for (const image of list.querySelectorAll('img[src]')) URL.revokeObjectURL(image.src);
+    list.replaceChildren();
+    for (const photo of photos) {
+      const row = document.createElement('li');
+      const label = document.createElement('label');
+      const select = document.createElement('input');
+      select.type = 'checkbox';
+      select.checked = selectedCaptures.has(photo.id);
+      select.onchange = () => {
+        if (select.checked) selectedCaptures.add(photo.id);
+        else selectedCaptures.delete(photo.id);
+        renderCaptureSelection();
+      };
+      label.append(select, document.createTextNode(` Photo ${photo.id}`));
+      const details = document.createElement('details');
+      details.dataset.capture = String(photo.id);
+      const summary = document.createElement('summary');
+      summary.textContent = 'Preview and extracted text';
+      const preview = document.createElement('img');
+      preview.className = 'photo-thumb';
+      preview.alt = `Captured photo ${photo.id}`;
+      const quality = document.createElement('p');
+      quality.textContent = photo.quality === 'low_detail'
+        ? 'Fine details may be blurry. Verify the extracted text against the photo.'
+        : photo.status === 'pending' ? 'Analyzing photo…' : '';
+      const text = document.createElement('p');
+      text.className = 'photo-copy';
+      text.textContent = photo.text || (photo.status === 'pending' ? '' : 'No readable text found.');
+      const description = document.createElement('p');
+      description.textContent = photo.description || (photo.description_status === 'pending'
+        ? 'Preparing visual description…' : 'Visual description unavailable.');
+      details.append(summary, preview, quality, text, description);
+      if (photo.qr) {
+        const qr = document.createElement('p');
+        qr.textContent = 'QR code: ' + photo.qr;
+        details.append(qr);
+      }
+      details.ontoggle = async () => {
+        if (!details.open || preview.hasAttribute('src')) return;
+        try {
+          const image = await (await workspaceRequest('/captures/' + photo.id)).blob();
+          if (preview.isConnected && !preview.hasAttribute('src')) preview.src = URL.createObjectURL(image);
+        } catch (error) {
+          quality.textContent = error.message;
+        }
+      };
+      details.open = opened.has(String(photo.id));
+      row.append(label, details);
+      list.append(row);
+    }
+    if (!photos.length) {
+      const message = document.createElement('li');
+      message.textContent = 'No photos yet. Capture one from Home.';
+      list.append(message);
+    }
+    renderCaptureSelection();
+  } catch (error) {
+    byId('photo-library-status').textContent = error.message;
+  } finally {
+    photoRefreshBusy = false;
+  }
+}
+
+captureForm.onsubmit = async event => {
+  event.preventDefault();
+  if (!selectedCaptures.size) return;
+  if (selectedCaptures.size > 20) {
+    byId('photo-library-status').textContent = 'Choose up to 20 photos per PDF.';
+    return;
+  }
+  const button = captureForm.querySelector('button');
+  button.disabled = true;
+  const status = byId('photo-library-status');
+  status.textContent = 'Creating searchable PDF…';
+  try {
+    const result = await (await workspaceRequest('/captures/pdf', {
+      captures: Array.from(selectedCaptures), mode: byId('capture-pdf-mode').value
+    })).json();
+    activeDocument = result.document;
+    selectedCaptures.clear();
+    photoFingerprint = undefined;
+    status.textContent = `Saved PDF ${result.document} in Library.`;
+    await refreshWorkspace();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    renderCaptureSelection();
+  }
+};
+
+async function runAssistant(mode, data, stayHome = false) {
   if (assistantBusy || liveConversation || (mode === 'voice' && translating)) return;
   assistantBusy = true;
   refreshVoiceUI();
-  const epoch = privacyEpoch;
+  const epoch = microphoneEpoch;
+  const cameraEpoch = privacyEpoch;
   const answer = byId('assistant-answer');
   const followup = byId('finish-reminder');
   followup.hidden = true;
@@ -1496,6 +2193,7 @@ async function runAssistant(mode, data) {
   const driveLink = byId('assistant-drive-link');
   driveLink.hidden = true;
   driveLink.removeAttribute('href');
+  driveLink.textContent = 'Open Drive link';
   const review = byId('assistant-delivery');
   review.hidden = true;
   const frameEvidence = byId('assistant-frame-evidence');
@@ -1520,12 +2218,13 @@ async function runAssistant(mode, data) {
     }
     const result = await response.json();
     if (result.voice_plan) renderVoicePlan(result.voice_plan);
-    if ((mode === 'voice' || result.frames_used !== undefined) && (privacyPaused || privacyEpoch !== epoch)) return;
+    if (mode === 'voice' && (microphonePaused || microphoneEpoch !== epoch)) return;
+    if (result.frames_used !== undefined && (privacyPaused || privacyEpoch !== cameraEpoch)) return;
     if (result.transcript) byId('assistant-transcript').textContent = result.transcript;
     byId('assistant-cancel').hidden = !result.pending;
     byId('assistant-command').value = '';
     byId('assistant-command').placeholder = result.pending ? 'Reply here or use Talk' : '';
-    if (mode === 'text' && result.pending) byId('assistant-command').focus();
+    if (!stayHome && mode === 'text' && result.pending) byId('assistant-command').focus();
     answer.textContent = [result.answer, result.audio_warning].filter(Boolean).join(' ');
     if (result.frames_used) {
       frameEvidence.textContent = `Used ${result.frames_used} camera frame${result.frames_used === 1 ? '' : 's'}.`;
@@ -1537,12 +2236,11 @@ async function runAssistant(mode, data) {
       byId('project-brief').hidden = false;
       byId('project-brief').open = true;
     }
-    if (result.page) {
+    if (result.page || result.pdf) {
       source.hidden = false;
       source.onclick = async () => {
         try {
-          const pdf = await workspaceRequest('/library/' + result.document);
-          await downloadFile(await pdf.blob(), `hey-gig-${result.document}.pdf`);
+          await saveAssistantPdf(result.pdf || result.document);
         } catch (error) {
           answer.textContent = error.message;
         }
@@ -1576,17 +2274,16 @@ async function runAssistant(mode, data) {
         byId('reminder-due').focus();
       };
     }
-    if (result.call_draft) {
-      byId('call-form').reset();
-      byId('call-recipient').value = result.call_draft.recipient;
-      byId('call-task').value = result.call_draft.task;
-      updateCallMode();
-      showScreen('calls');
-      setEditorOpen('call-editor', true);
-      byId('call-task').focus();
+    if (result.call_draft) fillCallDraft(result.call_draft, !stayHome);
+    showAssistantNavigation(result);
+    if (result.route?.url && !stayHome) {
+      driveLink.href = result.route.url;
+      driveLink.textContent = 'Open in Google Maps';
+      driveLink.hidden = false;
     }
-    showRoutine(result.action);
-    await refreshWorkspace();
+    if (!stayHome || result.action) showRoutine(result.action);
+    if (!stayHome) await refreshWorkspace();
+    return result;
   } catch (error) {
     answer.textContent = error.message;
   } finally {
@@ -1596,13 +2293,18 @@ async function runAssistant(mode, data) {
 }
 
 function refreshVoiceUI() {
-  const blocked = connectionState !== 'Connected' || privacyPaused || !navigator.mediaDevices?.getUserMedia ||
+  const blocked = connectionState !== 'Connected' || microphonePaused || !navigator.mediaDevices?.getUserMedia ||
     Boolean(liveConversation) || assistantBusy;
   byId('voice-local').disabled = blocked;
   byId('voice-cloud').disabled = blocked || !cloudVoiceAvailable || !window.RTCPeerConnection;
   byId('voice-cloud').title = cloudVoiceAvailable ? 'Share microphone audio with the voice provider' : 'Cloud voice is unavailable';
   byId('voice-end').hidden = !liveConversation;
   byId('assistant-send').disabled = assistantBusy || Boolean(liveConversation);
+  const home = byId('home-voice');
+  const activeOnHome = liveConversation?.origin === 'home';
+  home.setAttribute('aria-pressed', String(activeOnHome));
+  home.querySelector('span').textContent = activeOnHome ? 'End voice' : 'Voice';
+  home.disabled = !activeOnHome && (assistantBusy || Boolean(liveConversation));
   updateTranslationButtons();
 }
 
@@ -1698,6 +2400,11 @@ byId('preference-form').onsubmit = async event => {
   }
 };
 
+function setVoiceStatus(active, message) {
+  byId('voice-status').textContent = message;
+  if (active.origin === 'home') byId('home-voice-status').textContent = message;
+}
+
 function endConversation(message = 'Conversation ended') {
   const active = liveConversation;
   if (!active) return;
@@ -1708,7 +2415,7 @@ function endConversation(message = 'Conversation ended') {
   const remote = byId('voice-remote');
   remote.pause();
   remote.srcObject = null;
-  byId('voice-status').textContent = message;
+  setVoiceStatus(active, message);
   refreshVoiceUI();
   renderVoicePlan(voicePlan);
 }
@@ -1723,7 +2430,8 @@ function showVoiceMetric(active, key, value) {
 function voiceSignal(active, signal) {
   if (signal.type !== 'hey-gig-live') return;
   if (signal.event === 'ended') return endConversation('Cloud voice ended');
-  if (signal.event === 'ready') byId('voice-status').textContent = 'Cloud voice ready';
+  if (signal.event === 'ready') setVoiceStatus(active, 'Cloud voice ready');
+  if (signal.event === 'navigation') showAssistantNavigation(signal);
   if (signal.event === 'user_started') {
     active.speaking = true;
     active.awaitingReply = true;
@@ -1772,13 +2480,12 @@ async function announceVoiceEvents(active) {
   finally { active.eventBusy = false; }
 }
 
-async function startConversation(mode) {
-  if (liveConversation || privacyPaused || connectionState !== 'Connected') return;
-  const active = { mode, metrics: {}, cursor: 0 };
+async function startConversation(mode, origin = 'assistant') {
+  if (liveConversation || microphonePaused || connectionState !== 'Connected') return;
+  const active = { mode, origin, metrics: {}, cursor: 0 };
   liveConversation = active;
-  const status = byId('voice-status');
   byId('voice-metrics').hidden = true;
-  status.textContent = 'Opening microphone…';
+  setVoiceStatus(active, 'Opening microphone…');
   refreshVoiceUI();
   try {
     const [{ VoiceSession }, baseline] = await Promise.all([
@@ -1794,7 +2501,7 @@ async function startConversation(mode) {
       },
       status: message => {
         if (liveConversation !== active) return;
-        status.textContent = message;
+        setVoiceStatus(active, message === 'Listening locally' && active.outputSpeaking ? 'Speaking…' : message);
         active.speaking = message === 'Listening…';
         if (message !== 'Listening…' && message !== 'Working…') active.awaitingReply = false;
         renderVoicePlan(voicePlan);
@@ -1808,6 +2515,7 @@ async function startConversation(mode) {
       },
       interrupt: () => {
         active.speaking = active.awaitingReply = true;
+        active.outputSpeaking = false;
         const started = performance.now();
         const audio = byId('assistant-audio');
         if (!audio.paused) {
@@ -1818,7 +2526,7 @@ async function startConversation(mode) {
       },
       upload: async (clip, signal) => {
         const headers = { Authorization: 'Bearer ' + byId('token').value.trim(),
-          'X-GIG-Conversation': conversationId, 'X-GIG-Privacy-Epoch': privacyEpoch };
+          'X-GIG-Conversation': conversationId, 'X-GIG-Privacy-Epoch': microphoneEpoch };
         if (activeDocument) headers['X-GIG-Active-Document'] = activeDocument;
         if (byId('assistant-camera-mode').checked) headers['X-GIG-Use-Camera'] = '1';
         const response = await fetch('/assistant/tablet-voice', { method: 'POST', headers, body: clip,
@@ -1830,16 +2538,29 @@ async function startConversation(mode) {
         ++voicePlanVersion;
         byId('assistant-transcript').textContent = result.transcript || '';
         byId('assistant-answer').textContent = result.answer || '';
+        showAssistantNavigation(result);
         if (result.voice_plan) renderVoicePlan(result.voice_plan);
         if (result.audio) {
           const audio = byId('assistant-audio');
           audio.onplaying = () => {
             audio.onplaying = null;
-            if (liveConversation === active) showVoiceMetric(active, 'First reply audio', performance.now() - ended);
+            if (liveConversation !== active) return;
+            active.outputSpeaking = true;
+            setVoiceStatus(active, 'Speaking…');
+            showVoiceMetric(active, 'First reply audio', performance.now() - ended);
+          };
+          audio.onended = () => {
+            active.outputSpeaking = false;
+            if (liveConversation === active && !active.speaking && !active.awaitingReply) {
+              setVoiceStatus(active, 'Listening locally');
+            }
           };
           playReply(audio, result.audio).catch(() => {});
         }
-        refreshVoicePlan();
+        if (active.origin === 'home') {
+          byId('home-review').hidden = !(result.voice_plan || result.delivery || result.drive_link || result.project_brief);
+          refreshWorkspace();
+        } else refreshVoicePlan();
       },
     });
     await active.engine.start(mode);
@@ -1848,6 +2569,21 @@ async function startConversation(mode) {
     if (liveConversation === active) endConversation(error.message);
   }
 }
+byId('home-voice').onclick = () => {
+  const status = byId('home-voice-status');
+  if (liveConversation?.origin === 'home') {
+    endConversation();
+  } else if (connectionState !== 'Connected') {
+    status.textContent = 'Connect to Hey GIG to start a conversation.';
+    byId('connection-drawer').showModal();
+  } else if (microphonePaused) {
+    status.textContent = 'Unmute the microphone in the header to start a conversation.';
+  } else if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) {
+    status.textContent = 'This browser cannot open the microphone. Use the installed tablet app.';
+  } else {
+    startConversation('local', 'home');
+  }
+};
 byId('voice-local').onclick = () => startConversation('local');
 byId('voice-cloud').onclick = () => startConversation('cloud');
 byId('voice-end').onclick = () => endConversation();
@@ -1914,6 +2650,226 @@ toolForm('research', () => {
   if (data.failures.length) byId('research-result').textContent +=
     ' ' + data.failures.map(entry => entry.reason).join(' ');
 });
+const replaySteps = [
+  { maneuver: 'TURN_LEFT', distance_meters: 40, duration_seconds: 360, instruction: 'Turn left at the courtyard' },
+  { maneuver: 'STRAIGHT', distance_meters: 120, duration_seconds: 300, instruction: 'Continue along the main path' },
+  { maneuver: 'TURN_RIGHT', distance_meters: 25, duration_seconds: 60, instruction: 'Turn right toward the library' },
+];
+const maneuverIcons = {
+  STRAIGHT: 'forward', TURN_LEFT: 'left', TURN_RIGHT: 'right', TURN_SHARP_LEFT: 'left',
+  TURN_SHARP_RIGHT: 'right', TURN_SLIGHT_LEFT: 'slight-left', TURN_SLIGHT_RIGHT: 'slight-right',
+  FORK_LEFT: 'slight-left', FORK_RIGHT: 'slight-right', RAMP_LEFT: 'slight-left', RAMP_RIGHT: 'slight-right',
+  UTURN_LEFT: 'u-left', UTURN_RIGHT: 'u-right', ARRIVE: 'arrived',
+};
+let cameraRoute = null;
+let navigationWatch = null;
+let navigationFixTimer = null;
+
+function showAssistantNavigation(result) {
+  if (!companion) return;
+  if (result.route_request) prepareRequestedRoute(result.route_request);
+  else if (result.route?.steps?.length) openCameraRoute(result.route, result.route.travel_mode || 'walking');
+}
+
+function canTrackLocation() {
+  return window.isSecureContext && Boolean(navigator.geolocation);
+}
+
+function hasNavigationCoordinates(step) {
+  return Number.isFinite(step.end_latitude) && Number.isFinite(step.end_longitude);
+}
+
+function metersToEndpoint(coords, step) {
+  const toRadians = Math.PI / 180;
+  const halfLat = (step.end_latitude - coords.latitude) * toRadians / 2;
+  const halfLng = (step.end_longitude - coords.longitude) * toRadians / 2;
+  const a = Math.sin(halfLat) ** 2 + Math.cos(coords.latitude * toRadians) *
+    Math.cos(step.end_latitude * toRadians) * Math.sin(halfLng) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(Math.min(1, a)));
+}
+
+function currentNavigationStep(route) {
+  const step = route.steps[route.index];
+  const first = route.steps[0];
+  if (route.mode === 'replay') return step;
+  if (route.mode === 'preview') {
+    // Each maneuver starts its step. The previous step's length leads up to that maneuver.
+    return { maneuver: step.maneuver, instruction: step.instruction,
+      distance_meters: route.index === 0 ? null : route.steps[route.index - 1].distance_meters,
+      duration_seconds: route.total };
+  }
+  if (route.arrived) return { maneuver: 'ARRIVE', instruction: 'Destination reached', duration_seconds: 0 };
+  if (!route.fix) return { instruction: 'Waiting for precise location' };
+  const next = route.steps[route.index + 1];
+  const distance = metersToEndpoint(route.fix, step);
+  const fraction = step.distance_meters > 0 ? Math.min(1, distance / step.distance_meters) : 1;
+  const durations = route.steps.slice(route.index).map(item => item.duration_seconds);
+  const remaining = durations.every(Number.isFinite)
+    ? durations[0] * fraction + durations.slice(1).reduce((sum, seconds) => sum + seconds, 0)
+    : null;
+  return { maneuver: next?.maneuver || 'ARRIVE', instruction: next?.instruction || 'Continue to the destination',
+    distance_meters: distance, duration_seconds: remaining === null && step === first ? route.total : remaining };
+}
+
+function navigationWarnings(mode, warnings = []) {
+  const notice = mode === 'walking'
+    ? 'Walking directions may omit sidewalks or pedestrian paths.'
+    : mode === 'bicycling' ? 'Cycling directions may omit cycle paths.' : '';
+  return [...warnings, notice].filter(Boolean).join(' ');
+}
+
+function renderNavigation() {
+  const route = cameraRoute;
+  byId('navigation-hud').hidden = byId('navigation-controls').hidden = !route;
+  byId('home-stage').classList.toggle('nav-active', Boolean(route));
+  if (!route) {
+    window.dispatchEvent(new CustomEvent('hey-gig-navigation', { detail: null }));
+    return;
+  }
+  const step = currentNavigationStep(route);
+  const icon = maneuverIcons[step.maneuver];
+  byId('navigation-arrow').toggleAttribute('hidden', !icon);
+  if (icon) byId('navigation-arrow').querySelector('use').setAttribute('href', '#nav-arrow-' + icon);
+  byId('navigation-mode').textContent = { replay: 'Demo replay', preview: 'Route preview', live: 'Live walking guidance' }[route.mode];
+  const instruction = byId('navigation-instruction');
+  if (instruction.textContent !== step.instruction) instruction.textContent = step.instruction;
+  const distance = step.distance_meters;
+  byId('navigation-distance').textContent = Number.isFinite(distance)
+    ? (route.mode === 'live' ? 'Approx. ' : '') + (distance >= 1000 ? (distance / 1000).toFixed(1) + ' km' : Math.round(distance) + ' m')
+    : '';
+  byId('navigation-eta').textContent = Number.isFinite(step.duration_seconds) && step.duration_seconds > 0
+    ? ((route.mode === 'preview' ? 'Trip ' : 'ETA ') + Math.ceil(step.duration_seconds / 60) + ' min') : '';
+  byId('navigation-attribution').hidden = route.mode === 'replay';
+  byId('navigation-warning').textContent = route.warning || '';
+  byId('navigation-warning').hidden = !route.warning;
+  const live = route.mode === 'live';
+  byId('navigation-live').hidden = route.mode !== 'preview' || !route.canTrack || !canTrackLocation();
+  byId('navigation-previous').hidden = byId('navigation-next').hidden = live;
+  byId('navigation-previous').disabled = route.index === 0;
+  byId('navigation-next').disabled = route.index >= route.steps.length - 1;
+  window.dispatchEvent(new CustomEvent('hey-gig-navigation', { detail: {
+    mode: route.mode, instruction: step.instruction, maneuver: step.maneuver ?? null,
+    distance_meters: step.distance_meters ?? null, duration_seconds: step.duration_seconds ?? null,
+    source: route.mode === 'replay' ? 'fixture' : 'google_maps',
+  } }));
+}
+
+function clearNavigationWatch() {
+  clearTimeout(navigationFixTimer);
+  if (navigationWatch !== null) navigator.geolocation.clearWatch(navigationWatch);
+  navigationWatch = null;
+}
+
+function pauseNavigationTracking(message) {
+  if (cameraRoute?.mode !== 'live' || cameraRoute.arrived) return;
+  clearNavigationWatch();
+  cameraRoute.mode = 'preview';
+  cameraRoute.fix = null;
+  cameraRoute.followedLocation = true;
+  byId('navigation-status').textContent = message;
+  renderNavigation();
+}
+
+function openCameraRoute(data, travelMode, followLocation = false) {
+  clearNavigationWatch();
+  cameraRoute = { mode: 'preview', steps: data.steps, index: 0, total: data.duration_seconds,
+    canTrack: travelMode === 'walking' && data.steps.every(hasNavigationCoordinates),
+    warning: navigationWarnings(travelMode, data.warnings) };
+  byId('navigation-status').textContent = '';
+  if (document.body.dataset.screenCurrent !== 'home') showScreen('home');
+  renderNavigation();
+  if (followLocation) startNavigationTracking();
+}
+
+function startNavigationTracking() {
+  const route = cameraRoute;
+  if (!route || !route.canTrack || !canTrackLocation() || route.mode === 'live') return;
+  if (privacyPaused || connectionState !== 'Connected') {
+    byId('navigation-status').textContent = 'Connect and resume the camera before starting live guidance.';
+    return;
+  }
+  if (!route.followedLocation) route.index = 0;
+  route.mode = 'live';
+  route.fix = null;
+  route.nearFixes = 0;
+  route.lastTimestamp = 0;
+  byId('navigation-status').textContent = 'Waiting for precise location.';
+  renderNavigation();
+  const scheduleFixExpiry = () => {
+    clearTimeout(navigationFixTimer);
+    navigationFixTimer = setTimeout(() => {
+      route.fix = null;
+      route.nearFixes = 0;
+      byId('navigation-status').textContent = 'Waiting for an updated location.';
+      renderNavigation();
+    }, 18000);
+  };
+  scheduleFixExpiry();
+  navigationWatch = navigator.geolocation.watchPosition(position => {
+    if (cameraRoute !== route || route.mode !== 'live') return;
+    const coords = position.coords;
+    if (coords.accuracy > 25 || !Number.isFinite(coords.accuracy) ||
+        !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude) ||
+        position.timestamp <= route.lastTimestamp || Date.now() - position.timestamp > 15000) return;
+    route.fix = coords;
+    route.lastTimestamp = position.timestamp;
+    scheduleFixExpiry();
+    const distance = metersToEndpoint(coords, route.steps[route.index]);
+    route.nearFixes = distance <= Math.max(8, Math.min(15, coords.accuracy)) ? route.nearFixes + 1 : 0;
+    const status = byId('navigation-status');
+    if (route.nearFixes >= 2) {
+      route.nearFixes = 0;
+      if (route.index >= route.steps.length - 1) {
+        route.arrived = true;
+        clearNavigationWatch();
+      } else {
+        route.index++;
+      }
+    }
+    status.textContent = '';
+    renderNavigation();
+  }, error => {
+    if (cameraRoute === route && route.mode === 'live') {
+      if (error.code === 1) pauseNavigationTracking('Location access is off. Preview and replay are available.');
+      else {
+        route.fix = null;
+        route.nearFixes = 0;
+        byId('navigation-status').textContent = 'Waiting for an updated location.';
+        renderNavigation();
+      }
+    }
+  }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+}
+
+byId('navigation-replay').onclick = () => {
+  clearNavigationWatch();
+  cameraRoute = { mode: 'replay', steps: replaySteps, index: 0 };
+  byId('navigation-status').textContent = '';
+  renderNavigation();
+};
+byId('navigation-live').onclick = startNavigationTracking;
+byId('navigation-close').onclick = () => {
+  clearNavigationWatch();
+  cameraRoute = null;
+  renderNavigation();
+  byId('navigation-replay').focus();
+};
+byId('navigation-next').onclick = () => {
+  if (cameraRoute && cameraRoute.index < cameraRoute.steps.length - 1) {
+    cameraRoute.index++;
+    renderNavigation();
+  }
+};
+byId('navigation-previous').onclick = () => {
+  if (cameraRoute && cameraRoute.index > 0) {
+    cameraRoute.index--;
+    renderNavigation();
+  }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pauseNavigationTracking('Live guidance paused. Start again on Home.');
+});
+
 let routeSteps = [];
 let routeIndex = 0;
 function showRouteStep() {
@@ -1927,43 +2883,107 @@ function showRouteStep() {
 byId('route-back').onclick = () => { if (routeIndex > 0) routeIndex--; showRouteStep(); };
 byId('route-next').onclick = () => { if (routeIndex < routeSteps.length - 1) routeIndex++; showRouteStep(); };
 
-function updateTrafficOption() {
+function updateMapsOptions() {
+  const useLocation = byId('maps-use-location');
+  const origin = byId('maps-origin');
+  byId('maps-location-label').hidden = !companion || !canTrackLocation();
+  origin.disabled = useLocation.checked;
+  origin.required = !useLocation.checked;
+  if (useLocation.checked) byId('maps-estimate').checked = true;
   byId('maps-traffic-label').hidden = byId('maps-mode').value !== 'driving' || !byId('maps-estimate').checked;
   if (byId('maps-traffic-label').hidden) byId('maps-traffic').checked = false;
 }
-byId('maps-mode').onchange = byId('maps-estimate').onchange = updateTrafficOption;
-updateTrafficOption();
-toolForm('maps', () => {
-  byId('maps-link').hidden = true;
+byId('maps-use-location').onchange = byId('maps-mode').onchange = byId('maps-estimate').onchange = updateMapsOptions;
+updateMapsOptions();
+
+function prepareRequestedRoute(request) {
+  if (!companion) return;
+  byId('maps-destination').value = request.destination;
+  byId('maps-mode').value = request.mode;
+  byId('maps-use-location').checked = canTrackLocation();
+  byId('maps-estimate').checked = true;
+  updateMapsOptions();
+  showScreen('maps');
+  byId('maps-result').textContent = canTrackLocation()
+    ? 'Prepare directions to share your current location with Google Maps.'
+    : 'Enter a starting point to prepare directions.';
+}
+
+function getRouteOrigin() {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (!(coords.accuracy <= 25)) {
+        reject(new Error('Precise location is unavailable. Move outdoors or enter a starting point.'));
+        return;
+      }
+      resolve({ latitude: coords.latitude, longitude: coords.longitude });
+    }, error => reject(new Error(error.code === 1 ? 'Location access is off. Allow precise location or enter a starting point.'
+      : 'Could not get your location. Try again or enter a starting point.')),
+    { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 });
+  });
+}
+
+byId('maps-form').onsubmit = async event => {
+  event.preventDefault();
+  const button = byId('maps-form').querySelector('button');
+  const result = byId('maps-result');
+  const link = byId('maps-link');
+  const camera = byId('maps-camera-route');
   routeSteps = [];
   showRouteStep();
-  return { origin: byId('maps-origin').value, destination: byId('maps-destination').value,
-    mode: byId('maps-mode').value, estimate: byId('maps-estimate').checked,
-    steps: byId('maps-estimate').checked, traffic: byId('maps-traffic').checked };
-}, data => {
-  const link = byId('maps-link');
-  link.href = data.url;
-  link.hidden = false;
-  routeSteps = data.steps || [];
-  routeIndex = 0;
-  showRouteStep();
-  byId('maps-result').textContent = data.distance_meters == null
-    ? 'Directions link ready.' + (data.estimate_message ? ' ' + data.estimate_message : '')
-    : `${(data.distance_meters / 1000).toFixed(1)} km · about ${Math.ceil(data.duration_seconds / 60)} min` +
-      (data.traffic_aware === true ? ' with traffic' : data.traffic_aware === false ? ' (traffic unavailable)' : '');
-});
+  link.hidden = camera.hidden = byId('maps-warning').hidden = true;
+  button.disabled = true;
+  const useLocation = byId('maps-use-location').checked;
+  const travelMode = byId('maps-mode').value;
+  const destination = byId('maps-destination').value;
+  const estimate = useLocation || byId('maps-estimate').checked;
+  const traffic = byId('maps-traffic').checked;
+  const requestEpoch = privacyEpoch;
+  result.textContent = useLocation ? 'Getting your location…' : 'Preparing directions…';
+  try {
+    if (useLocation && (privacyPaused || connectionState !== 'Connected')) {
+      throw new Error('Connect and resume before using your location.');
+    }
+    const origin = useLocation ? await getRouteOrigin() : byId('maps-origin').value;
+    if (useLocation && (privacyPaused || privacyEpoch !== requestEpoch ||
+        document.body.dataset.screenCurrent !== 'maps' || document.hidden)) {
+      throw new Error('Location request canceled. Prepare directions again.');
+    }
+    const data = await (await workspaceRequest('/tools/maps', { origin, destination,
+      mode: travelMode, estimate, steps: estimate, traffic })).json();
+    link.href = data.url;
+    link.hidden = false;
+    routeSteps = data.steps || [];
+    routeIndex = 0;
+    showRouteStep();
+    camera.hidden = !companion || !routeSteps.length;
+    camera.onclick = () => openCameraRoute(data, travelMode, useLocation && travelMode === 'walking');
+    const warnings = routeSteps.length ? navigationWarnings(travelMode, data.warnings) : '';
+    byId('maps-warning').textContent = warnings;
+    byId('maps-warning').hidden = !warnings;
+    result.textContent = data.distance_meters == null
+      ? 'Directions link ready.' + (data.estimate_message ? ' ' + data.estimate_message : '')
+      : `${(data.distance_meters / 1000).toFixed(1)} km, about ${Math.ceil(data.duration_seconds / 60)} min` +
+        (data.traffic_aware === true ? ' with traffic' : data.traffic_aware === false ? ' (traffic unavailable)' : '') +
+        ' via Google Maps';
+  } catch (error) {
+    result.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 
 let translating = false;
 let translatingVideo = false;
 let translationStream;
 function updateTranslationButtons() {
-  const blocked = connectionState !== 'Connected' || !privacyEpoch || privacyPaused ||
+  const blocked = connectionState !== 'Connected' || !microphoneEpoch || microphonePaused ||
     translating || translatingVideo || assistantBusy || Boolean(liveConversation);
   const noTabletMic = !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder;
   byId('translate-buds').disabled = blocked || (companion && noTabletMic);
   byId('translate-tablet').disabled = blocked || !companion || noTabletMic;
   byId('assistant-talk').disabled = blocked || (companion && noTabletMic);
-  byId('video-form').querySelector('button').disabled = blocked;
+  byId('video-form').querySelector('button').disabled = blocked || privacyPaused;
 }
 if (companion) {
   byId('translate-buds').textContent = 'Speak English';
@@ -2014,7 +3034,7 @@ byId('video-file').onchange = () => {
 byId('video-form').onsubmit = async event => {
   event.preventDefault();
   const file = byId('video-file').files[0];
-  if (!file || privacyPaused || translatingVideo || translating || assistantBusy) return;
+  if (!file || privacyPaused || microphonePaused || translatingVideo || translating || assistantBusy) return;
   const status = byId('video-result');
   if (file.size > 16 * 1024 * 1024) {
     status.textContent = 'Choose a clip of up to 16 MB.';
@@ -2024,7 +3044,8 @@ byId('video-form').onsubmit = async event => {
   translatingVideo = true;
   updateTranslationButtons();
   status.textContent = 'Translating speech…';
-  const epoch = privacyEpoch;
+  const epoch = microphoneEpoch;
+  const cameraEpoch = privacyEpoch;
   const language = byId('video-language').value;
   const style = byId('translation-style').value;
   try {
@@ -2034,7 +3055,7 @@ byId('video-form').onsubmit = async event => {
     } });
     if (!response.ok) throw new Error(await response.text());
     const result = await response.json();
-    if (privacyPaused || privacyEpoch !== epoch || byId('video-file').files[0] !== file) return;
+    if (privacyPaused || microphonePaused || microphoneEpoch !== epoch || privacyEpoch !== cameraEpoch || byId('video-file').files[0] !== file) return;
     const player = byId('video-preview');
     player.src = URL.createObjectURL(file);
     const track = document.createElement('track');
@@ -2047,7 +3068,7 @@ byId('video-form').onsubmit = async event => {
     player.hidden = false;
     status.textContent = `${result.captions.length} timed caption${result.captions.length === 1 ? '' : 's'} ready. Play the clip to see them.`;
   } catch (error) {
-    if (privacyEpoch === epoch && byId('video-file').files[0] === file) status.textContent = error.message;
+    if (microphoneEpoch === epoch && privacyEpoch === cameraEpoch && byId('video-file').files[0] === file) status.textContent = error.message;
   } finally {
     translatingVideo = false;
     updateTranslationButtons();
@@ -2061,7 +3082,7 @@ async function recordTablet(epoch, headers, status, finish) {
   let monitor;
   let timer;
   try {
-    if (privacyPaused || privacyEpoch !== epoch) throw new Error('Microphone paused.');
+    if (microphonePaused || microphoneEpoch !== epoch) throw new Error('Microphone paused.');
     const recorder = new MediaRecorder(stream);
     const chunks = [];
     let stoppedForPrivacy = false;
@@ -2079,7 +3100,7 @@ async function recordTablet(epoch, headers, status, finish) {
         const response = await fetch('/privacy', { headers, cache: 'no-store',
           signal: AbortSignal.timeout(1000) });
         const state = await response.json();
-        if (response.ok && !state.paused && state.epoch === epoch) return;
+        if (response.ok && !(state.microphone_paused ?? state.paused) && (state.microphone_epoch ?? state.epoch) === epoch) return;
       } catch (_) { /* A lost backend connection ends microphone capture. */ }
       stoppedForPrivacy = true;
       stop();
@@ -2095,7 +3116,7 @@ async function recordTablet(epoch, headers, status, finish) {
     monitor = setInterval(check, 300);
     timer = setTimeout(stop, 5000);
     const clip = await recorded;
-    if (stoppedForPrivacy || privacyEpoch !== epoch) throw new Error('Microphone paused.');
+    if (stoppedForPrivacy || microphoneEpoch !== epoch) throw new Error('Microphone paused.');
     return clip;
   } finally {
     if (finish) { finish.hidden = true; finish.onclick = null; }
@@ -2107,11 +3128,11 @@ async function recordTablet(epoch, headers, status, finish) {
 }
 
 async function runTranslation(source) {
-  if (translating || translatingVideo || assistantBusy || !privacyEpoch || privacyPaused) return;
+  if (translating || translatingVideo || assistantBusy || !microphoneEpoch || microphonePaused) return;
   translating = true;
   updateTranslationButtons();
   clearTranslation();
-  const epoch = privacyEpoch;
+  const epoch = microphoneEpoch;
   const status = byId('translation-status');
   const headers = { Authorization: 'Bearer ' + byId('token').value.trim(),
     'X-GIG-Privacy-Epoch': epoch, 'X-GIG-Translation-Style': byId('translation-style').value };
@@ -2126,7 +3147,7 @@ async function runTranslation(source) {
     } else {
       status.textContent = 'Speak now. Listening on the Buds for five seconds…';
       listeningTimer = setTimeout(() => {
-        if (!privacyPaused && privacyEpoch === epoch) status.textContent = 'Translating…';
+        if (!microphonePaused && microphoneEpoch === epoch) status.textContent = 'Translating…';
       }, 5700);
       body = new Blob([]);
     }
@@ -2134,7 +3155,7 @@ async function runTranslation(source) {
     clearTimeout(listeningTimer);
     if (!response.ok) throw new Error(await response.text());
     const turn = await response.json();
-    if (privacyPaused || privacyEpoch !== epoch) throw new Error('Translation stopped by privacy control.');
+    if (microphonePaused || microphoneEpoch !== epoch) throw new Error('Translation stopped by privacy control.');
     byId('translation-original').textContent = turn.original;
     byId('translation-answer').textContent = turn.translation;
     byId('translation-result').hidden = false;

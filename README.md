@@ -133,6 +133,26 @@ bounding box in processed OCR image pixels. Text extraction straightens and enha
 reviewed page order. See [extraction trade-offs and Mac results](ARCHITECTURE.md)
 for the comparison with PaddleOCR.
 
+## Android companion release
+
+Download the APK from [GitHub Releases](https://github.com/labishbardiya/hey-gig/releases).
+The portable build ships without a private backend address, certificates, or
+credentials. See [Android setup](tablet/README.md) for the backend and tablet
+connection options.
+
+The tablet Home view starts with a clean session transcript on reload.
+App and Telegram share saved workspace history. A paired private Telegram bot
+mirrors new app turns as text. Set `GIG_TELEGRAM_MIRROR_APP=0` on the backend
+to keep app turns out of Telegram messages while retaining shared recall.
+
+Use the Home camera menu to capture a photo manually. QR results on Home are
+read from the live view and displayed as text. Each saved photo is analyzed
+locally for text, paper boundaries and visual context. In Library, select
+photos in page order and choose whether to extract the paper or keep each
+entire photo. Saved photo evidence and PDF pages are linked in SQLite and
+indexed for retrieval. Photos are processed by the configured local visual
+model. No NVIDIA endpoint is required for this configuration.
+
 ## USB tablet companion
 
 Build with Android SDK Platform 34, Build Tools 34.0.0 and JDK 17:
@@ -397,6 +417,16 @@ before making accuracy or latency comparisons.
 
 ## Interruptible conversation
 
+On the tablet, use **Home → Voice** beside Ask to start the local
+conversation and **End voice** to close the microphone. The tablet microphone
+captures speech and the tablet plays replies. Install a multilingual Whisper
+model at the configured `GIG_WHISPER_CONVERSATION_MODEL` path for automatic
+English and Hindi recognition. The backend uses the English model if the
+multilingual model is absent. The Mac backend uses Tara for
+English replies and Lekha for replies containing Devanagari. On macOS, set
+`GIG_ASSISTANT_VOICE_EN` or `GIG_ASSISTANT_VOICE_HI` to another installed
+voice if needed.
+
 1. Open Assistant and tap **Local conversation**. Use a headset or the device's
    echo cancellation. **Talk for 5 seconds** is also available for a single turn.
 2. With at least two saved scans, say “Upload this PDF to Drive.” Check the
@@ -447,7 +477,9 @@ Install `requirements-agent-tools.txt` into a separate Python environment
 and run `python -m gig.agent_tools` as a stdio server from the repository.
 Set `GIG_LIBRARY` to the same SQLite file as the Hey GIG service if using
 a custom path. The standalone tools read cited scans, reminders, and
-explicit preferences. Approval decisions stay inside Hey GIG.
+explicit preferences. The `search_workspace` tool also retrieves shared
+Telegram/tablet conversation context and recent task status. Approval
+decisions stay inside Hey GIG.
 
 For a local Letta deployment, install Letta Code and run the current App
 Server on the backend host with `letta server --backend local --listen
@@ -457,3 +489,25 @@ Set `GIG_LETTA_WS_TOKEN` if the App Server uses authentication. Hey GIG mirrors
 explicit preferences into the agent's `hey-gig-preferences.md` memory
 file. SQLite remains the authoritative store.
 [Letta App Server](https://docs.letta.com/self-hosting/app-server)
+
+### Shared Ask GIG conversation
+
+The tablet and an optional private Telegram chat share saved conversation turns and active assistant drafts. On the backend, save your own private chat ID with `python -m gig.provider_setup save telegram-owner`. To find it before enabling the poller, send a message to your bot and run `python -m gig.provider_setup telegram-chats`. Then restart the backend and send a new message to the bot. Use one running backend for each bot. Setup skips messages sent before the first poll. PDF delivery uses its existing setup.
+
+Integrations can read `GET /assistant/history` or send `POST /assistant/text` with a JSON body containing `command` and the header `X-GIG-Conversation: hey-gig-shared`. Both routes require the backend access token as a Bearer credential. Keep it server-side for third-party integrations. Delivery and call execution still use their existing approval flows.
+
+Ask GIG answers greetings and capability questions directly. General questions
+use the local chat model and workspace retrieval. In the paired private
+Telegram chat, “give me the latest PDF” retrieves the newest saved PDF
+as an attachment. “Make a PDF with Labish written on it” creates and returns
+a searchable one-page PDF. “Upload that one” remembers the file discussed in
+Telegram and queues it for approval on the tablet. After Drive confirms the
+upload, GIG sends the link back to the paired private chat. “Get the latest
+Drive upload” looks up confirmed uploads made through Hey GIG. The Drive
+connection uses per-file access.
+
+“Research about Gaurav Raj at JKLU” discovers public sources through
+god-scrape’s Agent Reach web search. Hey GIG reads the pages, replies with
+cited evidence, and saves the source passages in that Activity entry. If a
+site blocks direct fetching, the reply labels any evidence obtained through
+the public search index.

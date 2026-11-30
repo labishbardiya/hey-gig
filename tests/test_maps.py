@@ -70,6 +70,31 @@ class MapsTests(unittest.TestCase):
                       connection.request.call_args.kwargs['headers']['X-Goog-FieldMask'])
         self.assertEqual(json.loads(connection.request.call_args.kwargs['body'])['languageCode'], 'en-IN')
 
+    def test_current_location_route_exposes_step_endpoints_for_live_overlay(self):
+        with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': 'fixture'}), \
+                patch('gig.maps.http.client.HTTPSConnection') as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = json.dumps({'routes': [{'distanceMeters': 350, 'duration': '280s',
+                'legs': [{'steps': [{'navigationInstruction': {'instructions': 'Turn left', 'maneuver': 'TURN_LEFT'},
+                                    'distanceMeters': 50, 'staticDuration': '40s',
+                                    'endLocation': {'latLng': {'latitude': 26.9, 'longitude': 75.8}}}]}]}]}).encode()
+            origin = {'latitude': 26.91, 'longitude': 75.79}
+            result = directions(origin, 'Library', 'walking', steps=True)
+        self.assertEqual(result['travel_mode'], 'walking')
+        self.assertEqual(result['steps'], [{'instruction': 'Turn left', 'maneuver': 'TURN_LEFT',
+                                           'distance_meters': 50, 'duration_seconds': 40,
+                                           'end_latitude': 26.9, 'end_longitude': 75.8}])
+        request = connection.request.call_args.kwargs
+        self.assertEqual(json.loads(request['body'])['origin'], {'location': {'latLng': origin}})
+        self.assertIn('routes.legs.steps.endLocation.latLng', request['headers']['X-Goog-FieldMask'])
+        self.assertEqual(parse_qs(urlsplit(result['url']).query)['origin'], ['26.91,75.79'])
+        for invalid in ({'latitude': True, 'longitude': 30}, {'latitude': 90.5, 'longitude': 30},
+                        {'latitude': 30, 'longitude': float('nan')}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                directions(invalid, 'Library', 'walking', steps=True)
+
     def test_estimate_failures_leave_google_handoff_available(self):
         with patch.dict('os.environ', {'GIG_GOOGLE_MAPS_KEY': 'fixture'}), \
                 patch('gig.maps.http.client.HTTPSConnection') as connect:

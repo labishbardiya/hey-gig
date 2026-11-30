@@ -20,7 +20,7 @@ request = urllib.request.Request(endpoint, headers={'Authorization': 'Bearer ' +
 def allowed():
     with urllib.request.urlopen(request, timeout=1) as response:
         state = json.load(response)
-        return not state['paused'] and state['epoch'] == epoch
+        return not state.get('microphone_paused', state['paused']) and state.get('microphone_epoch', state['epoch']) == epoch
 def find_buds():
     wanted = 'Audio/Source' if mode == 'record' else 'Audio/Sink'
     nodes = json.loads(subprocess.check_output(['pw-dump'], timeout=4))
@@ -102,7 +102,7 @@ class PiVoice:
         return transcribe(self.remote('record', epoch), self.model, 'en')
 
     def speak(self, text, epoch):
-        self.remote('play', epoch, synthesize(text))
+        self.remote('play', epoch, synthesize_assistant(text))
 
 
 def decode_microphone(audio):
@@ -116,6 +116,14 @@ def decode_microphone(audio):
 def english_model():
     return Path(os.environ.get('GIG_WHISPER_MODEL') or
                 Path.home() / '.local/share/hey-gig/models/ggml-base.en.bin').expanduser()
+
+
+def transcribe_conversation(audio):
+    default_model = Path.home() / '.local/share/hey-gig/models/ggml-small-q5_1.bin'
+    model = Path(os.environ.get('GIG_WHISPER_CONVERSATION_MODEL') or default_model).expanduser()
+    if model.is_file():
+        return transcribe(audio, model, 'auto')
+    return transcribe(audio, english_model(), 'en')
 
 
 def transcribe(audio, model, language, *, translate=False):
@@ -141,7 +149,7 @@ def transcribe(audio, model, language, *, translate=False):
         return transcript
 
 
-def synthesize(text, voice=None):
+def synthesize(text, voice=None, *, rate=None):
     with tempfile.TemporaryDirectory() as directory:
         wav = Path(directory) / 'reply.wav'
         if sys.platform != 'darwin':
@@ -152,8 +160,24 @@ def synthesize(text, voice=None):
         command = ['say', '-o', str(wav), '--file-format=WAVE', '--data-format=LEI16@16000']
         if voice:
             command += ['-v', voice]
+        if rate is not None:
+            command += ['-r', str(rate)]
         subprocess.run([*command, '--', text[:450]], check=True, capture_output=True, timeout=15)
         return wav.read_bytes()
+
+
+def synthesize_assistant(text):
+    language = 'HI' if re.search(r'[\u0900-\u097f]', text) else 'EN'
+    override = os.environ.get(f'GIG_ASSISTANT_VOICE_{language}')
+    voice = override or ('Lekha' if language == 'HI' else 'Tara')
+    if sys.platform != 'darwin':
+        return synthesize(text, voice)
+    try:
+        return synthesize(text, voice, rate=165)
+    except subprocess.CalledProcessError:
+        if override or language == 'HI':
+            raise
+        return synthesize(text, 'Samantha', rate=165)
 
 
 def answer_document(pdf, question):

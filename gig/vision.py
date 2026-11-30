@@ -89,6 +89,10 @@ class FrameHistory:
 def is_camera_question(command):
     """Route explicit scene language and short deictic questions to the camera."""
     question = command.strip()
+    if re.search(r'\b(?:saved (?:photo|capture|image)|(?:photo|capture) \d+)\b', question, re.I):
+        return False
+    if any(phrase in question for phrase in ('क्या दिख', 'क्या देख', 'मेरे सामने', 'इस तस्वीर में', 'यह क्या है', 'ये क्या है')):
+        return True
     if re.match(r'^(?:ask (?:the )?camera|look through (?:the )?camera)\b', question, re.I):
         return True
     if not _VISUAL_QUESTION.match(question):

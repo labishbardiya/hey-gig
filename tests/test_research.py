@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from gig.research import _download, _evidence, _resolve, compare_sources
+from gig.research import _download, _evidence, _resolve, compare_sources, research_question
 
 
 class ResearchEgressTests(unittest.TestCase):
@@ -19,6 +19,28 @@ class ResearchEgressTests(unittest.TestCase):
         self.assertIn(evidence[0]['text'], paragraph)
         self.assertEqual(evidence, _evidence(lines, 'जयपुर 7 hours', url))
         self.assertEqual(_evidence(lines, 'Nothingmatches', url), [])
+
+    def test_research_discovers_cites_and_stores_indexed_evidence(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+
+        from gig.library import Library
+
+        url = 'https://jklu.example/faculty/profile'
+        excerpt = 'Corporate trainer, GeeksforGeeks'
+        with TemporaryDirectory() as folder, \
+                patch('gig.research.discover_public_sources', return_value={
+                    url: ('Faculty profile', 'Teaching biography\n' + excerpt),
+                }), \
+                patch('gig.research.read_public_source', side_effect=ValueError('HTTP 403')), \
+                patch('gig.research._resolve', return_value=(url, 'pinned')):
+            library = Library(Path(folder) / 'library.db')
+            result = research_question(library, 'Research about geeks for geeks')
+            self.assertIn(excerpt, result['answer'])
+            self.assertIn(url, result['answer'])
+            self.assertIn('via public search index', result['answer'])
+            entry = library.snapshot()['activity'][0]
+            self.assertEqual(library.research_for_activity(entry['id'])['sources'][0]['url'], url)
 
     def test_sources_run_concurrently_and_keep_success_in_input_order(self):
         first = 'https://example.org/first'

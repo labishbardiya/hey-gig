@@ -3,7 +3,7 @@ import json
 import sqlite3
 import subprocess
 import unicodedata
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -37,6 +37,17 @@ CREATE TABLE IF NOT EXISTS evidence (
 CREATE TABLE IF NOT EXISTS activity (
     id INTEGER PRIMARY KEY, message TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS activity_research (
+    activity_id INTEGER PRIMARY KEY REFERENCES activity(id),
+    evidence_id INTEGER NOT NULL REFERENCES evidence(id)
+);
+CREATE TABLE IF NOT EXISTS conversation (
+    id INTEGER PRIMARY KEY, source TEXT NOT NULL, prompt TEXT NOT NULL, answer TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS conversation_action (
+    turn_id INTEGER PRIMARY KEY REFERENCES conversation(id), payload TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY,
@@ -99,10 +110,10 @@ class Library:
             db.execute('PRAGMA foreign_keys = ON')
             yield db
 
-    def add_document(self, pdf, pages, *, page_texts=None):
+    def add_document(self, pdf, pages, *, page_texts=None, transaction=None):
         if page_texts is not None and len(page_texts) != pages:
             raise ValueError('OCR text must have one entry per PDF page.')
-        with self.connect() as db:
+        with (self.connect() if transaction is None else nullcontext(transaction)) as db:
             document = db.execute('INSERT INTO documents (pages, pdf) VALUES (?, ?)', (pages, pdf)).lastrowid
             if page_texts is not None:
                 self._index_document_pages(db, document, page_texts)
@@ -204,8 +215,71 @@ class Library:
 
     def save_evidence(self, question, result):
         with self.connect() as db:
-            db.execute('INSERT INTO evidence (question, result) VALUES (?, ?)', (question, json.dumps(result)))
-            self.event(db, 'Research saved: ' + (question or 'Public sources'))
+            evidence_id = db.execute('INSERT INTO evidence (question, result) VALUES (?, ?)',
+                                     (question, json.dumps(result))).lastrowid
+            activity_id = self.event(db, 'Research saved: ' + (question or 'Public sources'))
+            db.execute('INSERT INTO activity_research VALUES (?, ?)', (activity_id, evidence_id))
+
+    def research_for_activity(self, activity_id):
+        with self.connect() as db:
+            row = db.execute(
+                'SELECT e.result FROM activity_research a JOIN evidence e ON a.evidence_id=e.id '
+                'WHERE a.activity_id=?', (activity_id,)).fetchone()
+            if row is not None:
+                return json.loads(row['result'])
+            # Older releases saved both records together without recording the foreign key.
+            legacy = db.execute(
+                "SELECT e.result FROM activity a JOIN evidence e ON "
+                "a.message = 'Research saved: ' || COALESCE(NULLIF(e.question,''),'Public sources') "
+                "AND a.created = e.created WHERE a.id=? "
+                "AND NOT EXISTS (SELECT 1 FROM activity a2 WHERE a2.id != a.id "
+                "AND a2.created = a.created AND a2.message = a.message) LIMIT 2", (activity_id,)
+            ).fetchall()
+            return json.loads(legacy[0]['result']) if len(legacy) == 1 else {}
+
+    def add_turn(self, source, prompt, answer, action=None):
+        with self.connect() as db:
+            turn_id = db.execute('INSERT INTO conversation (source,prompt,answer) VALUES (?,?,?)',
+                                 (source, prompt, answer[:8000])).lastrowid
+            if action:
+                db.execute('INSERT INTO conversation_action VALUES (?,?)', (turn_id, json.dumps(action)))
+
+    def conversation(self, limit=30):
+        with self.connect() as db:
+            rows = db.execute('SELECT conversation.*, conversation_action.payload FROM conversation '
+                              'LEFT JOIN conversation_action ON conversation_action.turn_id=conversation.id '
+                              'ORDER BY conversation.id DESC LIMIT ?', (limit,))
+            turns = []
+            for row in reversed(rows.fetchall()):
+                turn = dict(row)
+                payload = turn.pop('payload')
+                if payload:
+                    turn['action'] = json.loads(payload)
+                turns.append(turn)
+            return turns
+
+    def conversation_document(self, source):
+        with self.connect() as db:
+            row = db.execute("""
+                SELECT COALESCE(json_extract(a.payload,'$.focused_document'),json_extract(a.payload,'$.pdf')) AS document
+                FROM conversation_action a JOIN conversation c ON c.id=a.turn_id
+                WHERE document IS NOT NULL
+                ORDER BY (c.source=?) DESC, c.id DESC LIMIT 1
+            """, (source,)).fetchone()
+            return row['document'] if row else None
+
+    def telegram_offset(self):
+        with self.connect() as db:
+            row = db.execute("SELECT value FROM settings WHERE name='telegram-conversation-offset'").fetchone()
+            return int(row['value']) if row else None
+
+    def claim_telegram_update(self, update_id):
+        with self.connect() as db:
+            return db.execute(
+                "INSERT INTO settings VALUES ('telegram-conversation-offset', ?) "
+                "ON CONFLICT(name) DO UPDATE SET value=excluded.value "
+                "WHERE CAST(settings.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
+                (str(update_id + 1),)).rowcount == 1
 
     def recent_evidence(self):
         with self.connect() as db:
@@ -214,7 +288,7 @@ class Library:
 
     @staticmethod
     def event(db, message):
-        db.execute('INSERT INTO activity (message) VALUES (?)', (message,))
+        return db.execute('INSERT INTO activity (message) VALUES (?)', (message,)).lastrowid
 
     @staticmethod
     def enqueue_event(db, kind, source, title, *, document=None, delivery=None):
@@ -322,14 +396,20 @@ class Library:
             self.event(db, f'Ran routine: {row["name"]}')
             return row['action']
 
-    def privacy_paused(self):
+    def capture_privacy(self):
         with self.connect() as db:
-            row = db.execute("SELECT value FROM settings WHERE name='privacy'").fetchone()
-            return bool(row and row['value'] == 'paused')
+            settings = {row['name']: row['value'] for row in db.execute(
+                "SELECT name,value FROM settings WHERE name IN ('privacy','camera_privacy','microphone_privacy')")}
+        legacy = settings.get('privacy', 'enabled')
+        return {device: settings.get(device + '_privacy', legacy) == 'paused'
+                for device in ('camera', 'microphone')}
 
-    def save_privacy(self, paused):
+    def privacy_paused(self):
+        return any(self.capture_privacy().values())
+
+    def save_privacy(self, paused, devices=('camera', 'microphone')):
         with self.connect() as db:
-            db.execute("INSERT INTO settings VALUES ('privacy', ?) "
-                       "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
-                       ('paused' if paused else 'enabled',))
-            self.event(db, 'Privacy: capture paused' if paused else 'Privacy: capture resumed')
+            db.executemany("INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                           [(device + '_privacy', 'paused' if paused else 'enabled') for device in devices])
+            label = 'capture' if len(devices) == 2 else devices[0]
+            self.event(db, f"Privacy: {label} {'paused' if paused else 'resumed'}")

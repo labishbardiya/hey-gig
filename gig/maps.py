@@ -31,6 +31,16 @@ def _place(value, label):
     return value
 
 
+def _coordinates(value):
+    if not isinstance(value, dict):
+        return None
+    latitude, longitude = value.get('latitude'), value.get('longitude')
+    if (type(latitude) not in (int, float) or type(longitude) not in (int, float)
+            or not -90 <= latitude <= 90 or not -180 <= longitude <= 180):
+        return None
+    return {'latitude': latitude, 'longitude': longitude}
+
+
 def _duration_seconds(duration):
     if not isinstance(duration, str) or not re.fullmatch(r'[0-9]{1,12}(?:\.[0-9]{1,9})?s', duration):
         raise ValueError('Invalid route duration')
@@ -39,7 +49,7 @@ def _duration_seconds(duration):
 
 def _route(origin, destination, mode, key, *, steps=False, traffic=False):
     payload = {
-        'origin': {'address': origin},
+        'origin': {'location': {'latLng': origin}} if isinstance(origin, dict) else {'address': origin},
         'destination': {'address': destination},
         'travelMode': TRAVEL_MODES[mode],
     }
@@ -50,7 +60,8 @@ def _route(origin, destination, mode, key, *, steps=False, traffic=False):
     }
     if steps:
         payload['languageCode'] = 'en-IN'
-        headers['X-Goog-FieldMask'] += ',routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters'
+        headers['X-Goog-FieldMask'] += (',routes.legs.steps.navigationInstruction,routes.legs.steps.distanceMeters'
+                                       ',routes.legs.steps.endLocation.latLng,routes.legs.steps.staticDuration')
     if steps or traffic or mode in ('walking', 'bicycling'):
         headers['X-Goog-FieldMask'] += ',routes.warnings'
     if traffic:
@@ -81,9 +92,14 @@ def _route(origin, destination, mode, key, *, steps=False, traffic=False):
                     navigation = step.get('navigationInstruction', {})
                     instruction = navigation.get('instructions')
                     if isinstance(instruction, str) and instruction.strip():
-                        instructions.append({'instruction': instruction[:500],
-                                             'maneuver': navigation.get('maneuver'),
-                                             'distance_meters': step.get('distanceMeters')})
+                        entry = {'instruction': instruction[:500], 'maneuver': navigation.get('maneuver'),
+                                 'distance_meters': step.get('distanceMeters')}
+                        endpoint = _coordinates((step.get('endLocation') or {}).get('latLng'))
+                        if endpoint:
+                            entry.update(end_latitude=endpoint['latitude'], end_longitude=endpoint['longitude'])
+                        if step.get('staticDuration') is not None:
+                            entry['duration_seconds'] = _duration_seconds(step['staticDuration'])
+                        instructions.append(entry)
         warnings = route.get('warnings') or []
         route_data = {
             'distance_meters': meters,
@@ -107,7 +123,13 @@ def _route(origin, destination, mode, key, *, steps=False, traffic=False):
 
 def directions(origin, destination, mode='driving', *, estimate=False, steps=False, traffic=False):
     """Build a handoff locally and request a distance/time only when selected."""
-    origin = _place(origin, 'starting point')
+    if isinstance(origin, dict):
+        origin = _coordinates(origin)
+        if origin is None:
+            raise ValueError('The current location is invalid.')
+        origin_label = f"{origin['latitude']},{origin['longitude']}"
+    else:
+        origin = origin_label = _place(origin, 'starting point')
     destination = _place(destination, 'destination')
     if not isinstance(mode, str) or mode not in TRAVEL_MODES:
         raise ValueError('Choose driving, walking, bicycling, or transit.')
@@ -115,12 +137,12 @@ def directions(origin, destination, mode='driving', *, estimate=False, steps=Fal
         raise ValueError('Choose whether to request a route estimate.')
     if traffic and mode != 'driving':
         raise ValueError('Traffic-aware estimates are available for driving routes.')
-    url = MAPS_URL + urlencode({'api': '1', 'origin': origin, 'destination': destination,
+    url = MAPS_URL + urlencode({'api': '1', 'origin': origin_label, 'destination': destination,
                                'travelmode': mode})
     if len(url) > 2048:
         raise ValueError('The Maps link is too long. Shorten the starting point or destination.')
     result = {'url': url, 'distance_meters': None, 'duration_seconds': None,
-              'estimate_status': 'not_requested'}
+              'estimate_status': 'not_requested', 'travel_mode': mode}
     if not (estimate or steps or traffic):
         return result
     key = os.environ.get('GIG_GOOGLE_MAPS_KEY', '').strip() or read_private_value('google-routes-key')

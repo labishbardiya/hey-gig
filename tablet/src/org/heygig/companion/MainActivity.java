@@ -9,6 +9,7 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.util.Base64;
 import android.os.Bundle;
+import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -30,8 +31,11 @@ public final class MainActivity extends Activity {
     private static final int MICROPHONE_PERMISSION = 101;
     private static final int SAVE_FILE = 102;
     private static final int PICK_VIDEO = 103;
+    private static final int LOCATION_PERMISSION = 104;
     private static final int MAX_EXPORT_BYTES = 24 * 1024 * 1024;
     private PermissionRequest microphoneRequest;
+    private GeolocationPermissions.Callback locationCallback;
+    private String locationOrigin;
     private ValueCallback<Uri[]> pendingVideo;
     private byte[] pendingExport;
     private WebView view;
@@ -185,9 +189,40 @@ public final class MainActivity extends Activity {
         requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE_PERMISSION);
     }
 
+    private boolean isLocationOriginAllowed(String origin) {
+        return isCompanionOrigin(Uri.parse(origin)) && (backend + "/?companion").equals(view.getUrl());
+    }
+
+    private boolean hasPreciseLocation() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void handleLocationRequest(String origin, GeolocationPermissions.Callback callback) {
+        if (!isLocationOriginAllowed(origin) || locationCallback != null) {
+            callback.invoke(origin, false, false);
+            return;
+        }
+        if (hasPreciseLocation()) {
+            callback.invoke(origin, true, false);
+            return;
+        }
+        locationCallback = callback;
+        locationOrigin = origin;
+        requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION}, LOCATION_PERMISSION);
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == LOCATION_PERMISSION) {
+            GeolocationPermissions.Callback callback = locationCallback;
+            String origin = locationOrigin;
+            locationCallback = null;
+            locationOrigin = null;
+            if (callback != null) callback.invoke(origin, hasPreciseLocation() && isLocationOriginAllowed(origin), false);
+            return;
+        }
         if (requestCode != MICROPHONE_PERMISSION || microphoneRequest == null) return;
 
         PermissionRequest request = microphoneRequest;
@@ -216,10 +251,22 @@ public final class MainActivity extends Activity {
         view.addJavascriptInterface(new CompanionBridge(), "HeyGigDevice");
         view.getSettings().setJavaScriptEnabled(true);
         view.getSettings().setDomStorageEnabled(true);
+        view.getSettings().setGeolocationEnabled(true);
         view.getSettings().setAllowFileAccess(false);
         view.getSettings().setAllowContentAccess(false);
         view.getSettings().setMediaPlaybackRequiresUserGesture(false);
         view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                handleLocationRequest(origin, callback);
+            }
+
+            @Override
+            public void onGeolocationPermissionsHidePrompt() {
+                locationCallback = null;
+                locationOrigin = null;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView web, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (!(backend + "/?companion").equals(web.getUrl())) {

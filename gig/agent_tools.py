@@ -2,6 +2,7 @@
 from typing import Optional
 
 from gig.personal_memory import PersonalMemory
+from gig.workspace_memory import workspace_context
 
 
 def build_mcp(library, *, memory=None, propose_upload=None):
@@ -38,6 +39,13 @@ def build_mcp(library, *, memory=None, propose_upload=None):
     def get_preferences() -> dict[str, str]:
         """Read the preferences the user explicitly saved in Hey GIG."""
         return memory.snapshot()
+
+    @server.tool
+    def search_workspace(query: str) -> dict:
+        """Read relevant conversation, research, scans, reminders, routines and recent task status."""
+        if not 1 <= len(query.strip()) <= 500:
+            raise ValueError('Enter a question up to 500 characters.')
+        return workspace_context(library, memory, query)
 
     if propose_upload is not None:
         @server.tool

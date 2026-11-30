@@ -1,0 +1,122 @@
+"""An opt-in Telegram adapter for the single-user Hey GIG workspace."""
+import http.client
+import json
+import logging
+import os
+import re
+import sqlite3
+
+from gig.messaging import MessagingError, _telegram_token, send_telegram
+from gig.provider_setup import read_private_value
+
+
+def telegram_request(token, method, payload):
+    connection = http.client.HTTPSConnection('api.telegram.org', timeout=18)
+    try:
+        connection.request('POST', f'/bot{token}/{method}', json.dumps(payload),
+                           {'Content-Type': 'application/json'})
+        with connection.getresponse() as response:
+            body = response.read(1_000_000)
+            if response.status != 200:
+                raise OSError(f'Telegram {method} returned HTTP {response.status}')
+        result = json.loads(body)
+        if not result.get('ok'):
+            raise OSError(f'Telegram {method} failed')
+        return result.get('result')
+    finally:
+        connection.close()
+
+
+class TelegramChat:
+    def __init__(self, library, reply):
+        self.library = library
+        self.reply = reply
+        self.deliveries = None
+        owner = os.environ.get('GIG_TELEGRAM_OWNER_CHAT_ID') or read_private_value('telegram-owner-chat-id')
+        self.owner = owner.strip()
+        self.enabled = bool(re.fullmatch(r'[1-9][0-9]{0,18}', self.owner))
+
+    def mirror_tablet_turn(self, token):
+        if os.environ.get('GIG_TELEGRAM_MIRROR_APP') == '0':
+            return
+        setting = 'telegram-tablet-cursor:' + self.owner
+        with self.library.connect() as db:
+            cursor = db.execute('SELECT value FROM settings WHERE name=?', (setting,)).fetchone()
+            if cursor is None:
+                latest = db.execute("SELECT COALESCE(MAX(id),0) FROM conversation WHERE source='app'").fetchone()[0]
+                db.execute('INSERT INTO settings VALUES (?,?) ON CONFLICT(name) DO NOTHING', (setting, str(latest)))
+                return
+            turn = db.execute(
+                "SELECT id,prompt,answer FROM conversation WHERE source='app' AND id>? ORDER BY id LIMIT 1",
+                (int(cursor['value']),)).fetchone()
+        if not turn:
+            return
+        message = f"Hey GIG app\nYou: {turn['prompt']}\nGIG: {turn['answer']}"
+        telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': message[:4000]})
+        with self.library.connect() as db:
+            db.execute('UPDATE settings SET value=? WHERE name=? AND CAST(value AS INTEGER) < ?',
+                       (str(turn['id']), setting, turn['id']))
+
+    def step(self):
+        token = _telegram_token()
+        if not (self.enabled and token):
+            return
+        try:
+            if self.deliveries:
+                self.deliveries.send_next_drive_notice(
+                    self.owner, lambda text: telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': text}))
+            self.mirror_tablet_turn(token)
+            offset = self.library.telegram_offset()
+            updates = telegram_request(token, 'getUpdates', {
+                'offset': offset if offset is not None else -1, 'timeout': 10 if offset is not None else 0,
+                'allowed_updates': ['message'],
+            })
+            if offset is None:
+                # Start fresh so enabling chat cannot execute messages sent before opt-in.
+                latest = max((update['update_id'] for update in updates or ()), default=-1)
+                self.library.claim_telegram_update(latest)
+                return
+            for update in updates or ():
+                self.process(token, update)
+        except (OSError, ValueError, sqlite3.Error, http.client.HTTPException):
+            # Keep credentials and message content out of service logs.
+            logging.getLogger(__name__).warning('Telegram conversation poll or reply failed.')
+
+    def process(self, token, update):
+        update_id = update.get('update_id')
+        if type(update_id) is not int or update_id < 0 or not self.library.claim_telegram_update(update_id):
+            return
+        message = update.get('message') or {}
+        chat = message.get('chat') or {}
+        if chat.get('type') != 'private' or str(chat.get('id')) != self.owner:
+            return
+        text = message.get('text')
+        if not isinstance(text, str) or not text.strip():
+            return
+        text = text.strip()
+        if text in ('/start', '/help'):
+            answer = 'Send a question or command. This chat shares its conversation with Ask GIG.'
+        elif len(text) > 400:
+            answer = 'Send a question of 400 characters or fewer.'
+        else:
+            try:
+                result = self.reply(text, 'telegram')
+                answer = result['answer']
+                if result.get('route'):
+                    answer += '\n' + result['route']['url']
+                if result.get('drive_link'):
+                    answer += '\n' + result['drive_link']
+                if result.get('pdf'):
+                    document = result['pdf']
+                    pdf = self.library.document(document)
+                    try:
+                        send_telegram(pdf, f'hey-gig-{document}.pdf', self.owner)
+                        return
+                    except MessagingError as error:
+                        answer = f'PDF {document} is saved in Library. {error}'
+                if result.get('call_draft'):
+                    draft = result['call_draft']
+                    answer += f"\nRecipient: {draft['recipient']}\nInstructions: {draft['task']}"
+            except ValueError as error:
+                answer = str(error)
+        telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': answer[:4000]})

@@ -147,8 +147,8 @@ def translate_video_clip(upload, still_allowed, *, input_language='hi', style='h
             'translation': ' '.join(cue['text'] for cue in captions)}
 
 
-def local_reply(messages, *, limit=160):
-    connection = http.client.HTTPConnection('127.0.0.1', 18767, timeout=40)
+def local_reply(messages, *, limit=160, timeout=40):
+    connection = http.client.HTTPConnection('127.0.0.1', 18767, timeout=timeout)
     try:
         connection.request('POST', '/v1/chat/completions',
                            body=json.dumps({'messages': messages, 'temperature': 0, 'max_tokens': limit}),

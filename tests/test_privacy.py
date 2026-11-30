@@ -23,3 +23,26 @@ class PrivacyTests(unittest.TestCase):
             self.assertIsNone(restarted.get('reading'))
             self.assertTrue(restarted.put('reading', b'fresh'))
             self.assertEqual(len(library.snapshot()['activity']), 2)
+
+
+    def test_device_controls_keep_epochs_and_frames_independent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = Library(Path(folder) / 'library.sqlite3')
+            frames = Frames(library)
+            camera = frames.privacy('camera')
+            microphone = frames.privacy('microphone')
+            self.assertTrue(frames.put('reading', b'frame'))
+            frames.set_paused(True, 'microphone')
+            self.assertEqual(camera, frames.privacy('camera'))
+            self.assertEqual(frames.get('reading'), b'frame')
+            self.assertTrue(frames.put('reading', b'new'))
+            self.assertNotEqual(microphone, frames.privacy('microphone'))
+            frames.set_paused(True, 'camera')
+            paused_camera = frames.privacy('camera')
+            self.assertIsNone(frames.get('reading'))
+            self.assertFalse(frames.put('reading', b'paused'))
+            frames.set_paused(False, 'microphone')
+            self.assertEqual(paused_camera, frames.privacy('camera'))
+            restarted = Frames(library)
+            self.assertTrue(restarted.privacy('camera')['paused'])
+            self.assertFalse(restarted.privacy('microphone')['paused'])

@@ -101,11 +101,14 @@ def _ocria_pdf(jpeg, destination):
     return '\n'.join(line[0] for line in lines)
 
 
-def searchable_document(pages, *, language='eng', layout='paragraph'):
+def searchable_document(pages, *, language='eng', layout='paragraph', page_languages=None):
     """Produce the final PDF and its page text from the same recognition pass."""
     if language not in OCR_LANGUAGES or layout not in OCR_LAYOUTS:
         raise ValueError('Choose a supported OCR language and layout.')
-    options = None
+    if page_languages is not None and (len(page_languages) != len(pages) or
+                                       any(value not in OCR_LANGUAGES for value in page_languages)):
+        raise ValueError('Provide a supported OCR language for each page.')
+    options = {}
     with TemporaryDirectory(prefix='gig-ocr-') as directory:
         workspace = Path(directory)
         documents = []
@@ -114,19 +117,20 @@ def searchable_document(pages, *, language='eng', layout='paragraph'):
             image = workspace / f'page-{index}.jpg'
             output = image.with_suffix('')
             destination = output.with_suffix('.pdf')
+            page_language = page_languages[index - 1] if page_languages is not None else language
             try:
-                text = _ocria_pdf(page, destination) if language == 'eng' else None
+                text = _ocria_pdf(page, destination) if page_language == 'eng' else None
             except ImportError:
                 text = None
             documents.append(str(destination))
             if text is not None:
                 page_text.append(text)
                 continue
-            if options is None:
-                options = ocr_options(language, layout)
+            if page_language not in options:
+                options[page_language] = ocr_options(page_language, layout)
             image.write_bytes(page)
             subprocess.run(
-                ['tesseract', str(image), str(output), *options, 'pdf', 'txt'],
+                ['tesseract', str(image), str(output), *options[page_language], 'pdf', 'txt'],
                 check=True, capture_output=True, timeout=20,
             )
             page_text.append(output.with_suffix('.txt').read_text(encoding='utf-8').strip())

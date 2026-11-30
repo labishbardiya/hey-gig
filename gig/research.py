@@ -139,7 +139,16 @@ def _tokens(text):
 
 
 def _evidence(lines, question, url):
-    terms = sorted(set(_tokens(question)))
+    if not lines:
+        return []
+    words = WORD.findall(question.casefold())
+    joined = {''.join(words[start:start + width])
+              for width in (2, 3) for start in range(len(words) - width + 1)
+              if len(''.join(words[start:start + width])) >= 9
+              and words[start] not in STOP_WORDS and words[start + width - 1] not in STOP_WORDS}
+    vocabulary = set(_tokens(' '.join(lines))) if joined else set()
+    matched_compounds = joined & vocabulary
+    terms = sorted(set(_tokens(question)) | matched_compounds)
     if terms:
         blocks = [Counter(_tokens(line)) for line in lines]
         lengths = [sum(block.values()) for block in blocks]
@@ -147,7 +156,8 @@ def _evidence(lines, question, url):
         weights = {}
         for term in terms:
             frequency = sum(term in block for block in blocks)
-            weights[term] = math.log1p((len(blocks) - frequency + 0.5) / (frequency + 0.5))
+            weight = math.log1p((len(blocks) - frequency + 0.5) / (frequency + 0.5))
+            weights[term] = 3 * weight if term in matched_compounds else weight
         ranked = []
         for index, block in enumerate(blocks):
             normalization = 1.2 * (0.25 + 0.75 * lengths[index] / average_length)
@@ -195,7 +205,7 @@ def read_public_source(url, question=''):
     }
 
 
-def compare_sources(urls, question=''):
+def compare_sources(urls, question='', *, indexed=None):
     """Return separate excerpts for up to three user-selected public pages."""
     if (not isinstance(urls, list) or not 1 <= len(urls) <= 3
             or any(not isinstance(url, str) or not url.strip() for url in urls)):
@@ -209,7 +219,19 @@ def compare_sources(urls, question=''):
                 result = future.result()
             except ValueError as error:
                 failures.append({'url': url, 'reason': str(error)})
-                continue
+                if not indexed or url not in indexed:
+                    continue
+                title, text = indexed[url]
+                try:
+                    resolved, _ = _resolve(url)
+                except ValueError:
+                    continue
+                lines = [line.strip() for line in text.splitlines() if line.strip()
+                         and not re.fullmatch(r'\s*\S+@\S+\.\S+\s*', line)]
+                evidence = _evidence(lines, question, resolved)
+                result = {'answer': '\n'.join(block['text'] for block in evidence),
+                          'sources': [{'url': resolved, 'title': title, 'evidence': evidence,
+                                       'via': 'public search index'}]}
             source = result['sources'][0]
             if any(previous['url'] == source['url'] for previous in sources):
                 continue
@@ -222,3 +244,61 @@ def compare_sources(urls, question=''):
     else:
         answer = f'Read {len(sources)} public sources.'
     return {'answer': answer, 'sources': sources, 'failures': failures, 'matched_sources': matched}
+
+
+def discover_public_sources(question):
+    """Discover candidate URLs with the god-scrape Agent Reach installation."""
+    runtime = Path(os.environ.get('GOD_SCRAPE_RUNTIME',
+                                  '~/.local/share/god-scrape/venv')).expanduser()
+    search = runtime / 'bin' / 'agent-reach'
+    try:
+        response = subprocess.run(
+            [str(search), 'web', 'search', question, '--limit', '3', '--timeout', '10'],
+            capture_output=True, check=True, timeout=13,
+        )
+        data = json.loads(response.stdout)
+        items = data['items'] if data.get('ok') else []
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        raise ValueError('Public web search is temporarily unavailable. Try again or provide a source URL.') from exc
+    urls = {}
+    for item in items:
+        url = item.get('url', '')
+        if isinstance(url, str) and re.match(r'^https?://', url) and url not in urls:
+            title = item.get('title') or ''
+            content = item.get('text') or ''
+            urls[url] = (str(title)[:250], str(content)[:MAX_SOURCE_TEXT])
+    if not urls:
+        raise ValueError('Public search found no usable sources. Try adding an institution or a specific topic.')
+    return dict(list(urls.items())[:3])
+
+
+def research_question(library, command):
+    requested = re.fullmatch(
+        r'(?:(?:can|could|would) you |please )?(?:research|look up|find public (?:information|sources))'
+        r'(?: (?:about|on|for))?(?: (.+))?', command.strip(), re.I)
+    if not requested:
+        return None
+    question = (requested[1] or '').strip().rstrip('?.!')
+    if not question:
+        return {'answer': 'What should I research? A name plus an institution or topic helps me find the right sources.'}
+    try:
+        urls = re.findall(r'https?://[^\s<>()]+', question)
+        if urls:
+            result = compare_sources(list(dict.fromkeys(urls))[:3], question)
+        else:
+            indexed = discover_public_sources(question)
+            result = compare_sources(list(indexed), question, indexed=indexed)
+    except ValueError as error:
+        return {'answer': str(error)}
+    sources = [{key: item[key] for key in ('url', 'title', 'excerpt', 'evidence', 'via') if key in item}
+               for item in result['sources']]
+    library.save_evidence(question, {'answer': result['answer'], 'sources': sources})
+    sections = [result['answer']]
+    for index, source in enumerate(sources):
+        visibility = ' (via public search index)' if source.get('via') else ''
+        sections.append(f"{source['title'] or 'Source'}{visibility}\n{source['url']}")
+        for block in source.get('evidence', [])[:4 if index == 0 else 2]:
+            excerpt = re.sub(r'\S+@\S+\.\S+', '[email omitted]', block['text'])
+            sections.append(excerpt[:245] + ('…' if len(excerpt) > 245 else ''))
+    sections.append('Full source passages are saved in Activity.')
+    return {'answer': '\n\n'.join(sections)}

@@ -1,0 +1,44 @@
+name: Signed Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    environment: android-release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK components
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Build and verify the portable APK
+        env:
+          GIG_TABLET_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          GIG_TABLET_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          GIG_TABLET_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          release_key=$(mktemp)
+          trap 'rm -f "$release_key"' EXIT
+          printf '%s' "${GIG_TABLET_KEYSTORE_BASE64:?Configure the release key in android-release}" |
+            base64 --decode > "$release_key"
+          unset GIG_TABLET_KEYSTORE_BASE64
+          GIG_TABLET_KEYSTORE="$release_key" ./tablet/build.sh --release
+          cd tablet/build
+          sha256sum hey-gig-android.apk > hey-gig-android.apk.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: hey-gig-android
+          path: |
+            tablet/build/hey-gig-android.apk
+            tablet/build/hey-gig-android.apk.sha256
+          if-no-files-found: error

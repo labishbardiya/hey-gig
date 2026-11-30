@@ -3,6 +3,7 @@ import asyncio
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from importlib.util import find_spec
+import json
 import os
 import re
 import secrets
@@ -18,7 +19,7 @@ READY_SECONDS = 25
 FRONTEND_PROMPT = """You are Hey GIG, an approachable voice assistant. Speak naturally in the user's
 language, including Hindi and English. Keep acknowledgments brief and leave room to interrupt.
 If you hear the user talking, listen and let them finish. Delegate all actions, corrections,
-document questions and camera questions to the local backend. For a correction like 'use the
+document questions, camera questions, and requests for directions to the local backend. For a correction like 'use the
 second scan', delegate it even while an earlier action is pending. Do not claim a draft was
 sent, a call was placed, or an upload completed before backend confirmation. Explain what the
 user should review on the tablet when approval is needed. A later correction takes precedence.
@@ -304,6 +305,10 @@ class LiveVoiceGateway:
                         result = await asyncio.to_thread(delegate, session.owner, speech)
                         answer = result.get('answer') if isinstance(result, dict) else result
                         answer = str(answer or 'The local task returned no answer.')[:1200]
+                        if isinstance(result, dict) and session.allowed() and not session.ended.is_set():
+                            navigation = {key: result[key] for key in ('route', 'route_request') if key in result}
+                            if navigation and len(json.dumps(navigation, ensure_ascii=False).encode()) <= 48 * 1024:
+                                session.publish('navigation', **navigation)
                     except Exception:
                         answer = 'I could not complete the local request.'
                     finally:

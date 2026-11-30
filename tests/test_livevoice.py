@@ -113,10 +113,17 @@ class LiveVoiceSessionTests(unittest.IsolatedAsyncioTestCase):
         logger.disable('pipecat')
         peer = RTCPeerConnection(RTCConfiguration(iceServers=[]))
         peer.addTransceiver('audio', 'sendrecv')
-        peer.createDataChannel('rtvi-ai')
+        channel = peer.createDataChannel('rtvi-ai')
+        navigation = asyncio.Future()
         delegated = asyncio.Event()
         track_ready = asyncio.Future()
         result_text = []
+
+        @channel.on('message')
+        def receive_message(raw):
+            message = json.loads(raw)
+            if message.get('event') == 'navigation' and not navigation.done():
+                navigation.set_result(message['route_request'])
 
         @peer.on('track')
         def receive_track(track):
@@ -157,7 +164,9 @@ class LiveVoiceSessionTests(unittest.IsolatedAsyncioTestCase):
             async def close(self):
                 pass
 
-        callback = Mock(return_value={'answer': 'The second scan is ready for review.'})
+        route_request = {'destination': 'Library', 'mode': 'walking'}
+        callback = Mock(return_value={'answer': 'The second scan is ready for review.',
+                                      'route_request': route_request})
         gateway = LiveVoiceGateway(callback)
         allowed = True
         try:
@@ -170,6 +179,7 @@ class LiveVoiceSessionTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(delegated.wait(), timeout=7)
                 callback.assert_called_once_with('owner-a', 'Use the second scan.')
                 self.assertEqual(result_text, ['The second scan is ready for review.'])
+                self.assertEqual(await asyncio.wait_for(navigation, timeout=4), route_request)
                 track = await asyncio.wait_for(track_ready, timeout=4)
                 async with asyncio.timeout(4):
                     while abs((await track.recv()).to_ndarray()).max() < 100:

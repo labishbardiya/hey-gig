@@ -53,7 +53,8 @@ try:
                 headers={'Authorization': 'Bearer ' + payload['token']})
             try:
                 with urllib.request.urlopen(request, timeout=1) as response:
-                    paused = json.load(response)['paused']
+                    state = json.load(response)
+                    paused = state.get('camera_paused', state['paused'])
             except (OSError, ValueError, KeyError):
                 paused = True
         if paused:
@@ -149,7 +150,7 @@ def main():
     if len(token) < 24:
         parser.error("GIG_TOKEN must be at least 24 characters")
     voice = PiVoice(args.pi, args.identity_file, args.remote_port, token) if args.identity_file else None
-    viewer = make_server('127.0.0.1', args.port, token, library_path(), voice)
+    viewer = make_server('127.0.0.1', args.port, token, library_path(), voice, enable_telegram=True)
     tablet = None
     tablet_worker = None
     if args.tablet_ip:

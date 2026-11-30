@@ -67,15 +67,17 @@ class FastMCPTests(unittest.IsolatedAsyncioTestCase):
         memory.set('reply_style', 'concise')
         async with Client(build_mcp(library, memory=memory)) as client:
             names = {tool.name for tool in await client.list_tools()}
-            self.assertEqual(names, {'search_scans', 'list_reminders', 'get_preferences'})
+            self.assertEqual(names, {'search_scans', 'list_reminders', 'get_preferences', 'search_workspace'})
             result = await client.call_tool('search_scans', {'query': 'promises', 'document_id': document_id})
             self.assertEqual(result.data, [{'document': document_id, 'page': 2, 'text': 'Camera promises'}])
             result = await client.call_tool('get_preferences', {})
             self.assertEqual(result.data, {'reply_style': 'concise'})
+            result = await client.call_tool('search_workspace', {'query': 'Camera promises'})
+            self.assertEqual(result.data['scans'][0]['document'], document_id)
         draft = Mock(return_value={'revision': 1, 'approval_required': True})
         async with Client(build_mcp(library, propose_upload=draft)) as client:
             names = {tool.name for tool in await client.list_tools()}
-            self.assertEqual(names, {'search_scans', 'list_reminders', 'get_preferences', 'draft_drive_upload'})
+            self.assertEqual(names, {'search_scans', 'list_reminders', 'get_preferences', 'search_workspace', 'draft_drive_upload'})
             result = await client.call_tool('draft_drive_upload', {'document_id': document_id})
             self.assertEqual(result.data, {'revision': 1, 'approval_required': True})
             draft.assert_called_once_with(document_id)
