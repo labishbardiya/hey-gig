@@ -490,6 +490,29 @@ explicit preferences into the agent's `hey-gig-preferences.md` memory
 file. SQLite remains the authoritative store.
 [Letta App Server](https://docs.letta.com/self-hosting/app-server)
 
+### Shared GIG supervisor
+
+Install `requirements-agent-tools.txt` in the backend environment and set
+`GIG_SUPERVISOR=1`. Point `GIG_SUPERVISOR_URL` at a tool-capable
+OpenAI-compatible server such as llama.cpp with `--jinja`. The default endpoint
+is `http://127.0.0.1:18767/v1`. Set `GIG_SUPERVISOR_MODEL` and, if needed,
+`GIG_SUPERVISOR_KEY` to the model server’s values. Qwen3-4B-Instruct-2507 with
+an 8192-token context is the validated Mac configuration. Tablet text, voice
+transcripts, and the paired Telegram chat share SQLite history. App actions
+use typed FastMCP tools and still enforce approval through Hey GIG. Telegram
+has no live camera tool.
+
+Say “Create a routine named Study that plays the Focus Mix playlist when I
+ask.” If music is disconnected, the routine is saved as a waiting draft.
+Set up the [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant/)
+and a playable playlist. On the backend set `GIG_MUSIC_URL` to the Home
+Assistant base URL, `GIG_MUSIC_TOKEN` to a Home Assistant access token, and
+`GIG_MUSIC_PLAYER` to the target Music Assistant `media_player` entity.
+Restart the backend and say “Resume the Study routine,” or tap **Resume
+setup** in Automations. Then say “Run the Study routine.” Supported steps
+are playing a playlist, pausing capture, and opening a tablet screen.
+Routine runs are initiated manually or by a conversational request.
+
 ### Shared Ask GIG conversation
 
 The tablet and an optional private Telegram chat share saved conversation turns and active assistant drafts. On the backend, save your own private chat ID with `python -m gig.provider_setup save telegram-owner`. To find it before enabling the poller, send a message to your bot and run `python -m gig.provider_setup telegram-chats`. Then restart the backend and send a new message to the bot. Use one running backend for each bot. Setup skips messages sent before the first poll. PDF delivery uses its existing setup.

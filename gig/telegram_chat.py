@@ -102,6 +102,8 @@ class TelegramChat:
             try:
                 result = self.reply(text, 'telegram')
                 answer = result['answer']
+                if result.get('routine_draft', {}).get('setup_url'):
+                    answer += '\n' + result['routine_draft']['setup_url']
                 if result.get('route'):
                     answer += '\n' + result['route']['url']
                 if result.get('drive_link'):

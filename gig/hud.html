@@ -771,6 +771,7 @@ SOFTWARE.
       <button>Save routine</button>
     </form>
     <ul id="routines"></ul>
+    <p id="routine-agent-status" role="status"></p>
   </section>
 </div>
 <div class="workspace">
@@ -1907,8 +1908,30 @@ async function refreshWorkspace() {
         await refreshWorkspace();
       }));
     }, 'No reminders.');
-    renderList('routines', state.routines, (row, routine) => {
+    renderList('routines', [...(state.agent_routines || []), ...state.routines], (row, routine) => {
       row.textContent = routine.name;
+      if (routine.state) {
+        const waiting = routine.state === 'waiting';
+        row.append(waiting ? ' · Music connector needed' : ' · Ready');
+        if (waiting) {
+          const setup = document.createElement('a');
+          setup.href = 'https://www.home-assistant.io/integrations/music_assistant/';
+          setup.target = '_blank';
+          setup.rel = 'noopener noreferrer';
+          setup.textContent = 'Set up Music Assistant';
+          row.append(' ', setup);
+        }
+        row.append(action(waiting ? 'Resume setup' : 'Run', async () => {
+          const response = await workspaceRequest('/routines/agent', {
+            name: routine.name, operation: waiting ? 'resume' : 'run'
+          });
+          const result = await response.json();
+          byId('routine-agent-status').textContent = result.answer;
+          showRoutine(result.action);
+          await refreshWorkspace();
+        }));
+        return;
+      }
       row.append(action('Run', async () => {
         const response = await workspaceRequest('/routines/run', { id: routine.id });
         const result = await response.json();
@@ -2032,6 +2055,14 @@ function renderSharedThread(turns) {
     }
     if (turn.action?.pdf) {
       row.append(action('Save PDF', async () => saveAssistantPdf(turn.action.pdf)));
+    }
+    if (turn.action?.routine_draft?.setup_url) {
+      const setup = document.createElement('a');
+      setup.href = turn.action.routine_draft.setup_url;
+      setup.target = '_blank';
+      setup.rel = 'noopener noreferrer';
+      setup.textContent = 'Set up Music Assistant';
+      row.append(setup);
     }
     if (turn.action?.translation_mode) {
       const translation = document.createElement('button');

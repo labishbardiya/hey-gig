@@ -32,6 +32,8 @@ from gig.voice import decode_microphone, synthesize_assistant, transcribe_conver
 from gig.voice_control import voice_proposal
 from gig.voice_jobs import VoiceJobs
 from gig.telegram_chat import TelegramChat
+from gig.routine_flows import RoutineFlows
+from gig.supervisor import run_supervisor
 
 MAX_FRAME = 2 * 1024 * 1024
 
@@ -108,6 +110,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
     voice_jobs = VoiceJobs(library, deliveries) if library else None
     memory = PersonalMemory(library) if library else None
     frames = Frames(library)
+    supervisor_enabled = library is not None and os.environ.get('GIG_SUPERVISOR') == '1'
+    routine_flows = RoutineFlows(library, lambda: frames.set_paused(True)) if supervisor_enabled else None
     ocr_slot = threading.Lock()
     voice_slot = threading.Lock()
     tools_slot = threading.Lock()
@@ -130,8 +134,28 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         if not kwargs.get('active_document'):
             kwargs['active_document'] = library.conversation_document(source)
         owner = telegram.owner if telegram and source == 'telegram' and telegram.enabled else None
-        result = assistant_reply(command, 'hey-gig-shared', allow_camera=source != 'telegram',
-                                 telegram_owner=owner, **kwargs)
+        def legacy(text):
+            return assistant_reply(text, 'hey-gig-shared', allow_camera=source != 'telegram',
+                                   telegram_owner=owner, **kwargs)
+
+        result = None
+        # Finish any existing slot-filling draft through the original handler.
+        with dialogue_lock:
+            draft = drafts.get('hey-gig-shared')
+            active_draft = draft and draft[0] >= time.monotonic() - 1800
+        active_proposal = voice_jobs.current('hey-gig-shared') if source == 'app' else None
+        if active_proposal and re.match(r'^(?:no|actually|wait|use|choose|switch|make it|approve|confirm)\b',
+                                       command.strip(), re.I):
+            try:
+                result = voice_proposal(voice_jobs, 'hey-gig-shared', command, kwargs['active_document'])
+            except ValueError as error:
+                result = {'answer': str(error)}
+        if supervisor_enabled and not active_draft and result is None:
+            result = supervise(command, source, owner, legacy, kwargs)
+            if result is not None:
+                result['assistant_engine'] = 'deepagents'
+        if result is None:
+            result = legacy(command)
         action = {}
         if result.get('route'):
             action['route'] = {'url': result['route']['url']}
@@ -140,6 +164,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         for kind in ('research', 'translation_text'):
             if result.get(kind):
                 action[kind] = True
+        if result.get('routine_draft'):
+            action['routine_draft'] = result['routine_draft']
         if result.get('translation_mode'):
             action['translation_mode'] = result['translation_mode']
         if result.get('pdf'):
@@ -149,6 +175,65 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         library.add_turn(source, command, result.get('history_answer', result.get('answer', '')), action)
         result.pop('history_answer', None)
         return result
+
+    def supervise(command, source, owner, legacy, options):
+        def document_action(operation, identifier, reference, content, recipient):
+            if identifier is not None and not 1 <= identifier < 2**63:
+                raise ValueError('Choose a valid PDF.')
+            active = options['active_document'] if reference == 'current' else None
+            target = f'PDF {identifier or active}' if identifier or active else 'the latest PDF'
+            if operation == 'create':
+                if not 1 <= len(content.strip()) <= 250 or any(ch in content for ch in '"“”'):
+                    raise ValueError('Use one line of text, up to 250 characters, without double quotes.')
+                text = f'Make a PDF with "{content}"'
+            elif operation == 'get':
+                text = f'Get {target}'
+            elif operation == 'upload':
+                text = f'Upload {target} to Drive'
+            elif operation == 'drive_link':
+                text = f'Give me the Drive link for {target}'
+            else:
+                recipient = recipient.strip() or (owner or '')
+                text = f'Send {target} via Telegram to {recipient}'
+            result = (pdf_request(library, deliveries, text, telegram_owner=owner) or
+                      document_command(library, deliveries, text, active_document=active, telegram_owner=owner))
+            return result or {'answer': 'Choose a saved PDF and a valid delivery destination.'}
+
+        def camera_action(question):
+            try:
+                return answer_camera(question, options.get('voice_privacy'), voice_anchor=options.get('voice_anchor'))
+            except (VisionUnavailable, VisionPrivacyChanged, ValueError) as error:
+                return {'answer': str(error)}
+
+        def tablet_action(task):
+            command = {'live_translation': 'Start live translation', 'video_translation': 'Translate a video',
+                       'navigation_replay': 'Replay navigation'}.get(task)
+            return legacy(command) if command else {'answer': f'Opening {task} on the tablet.', 'action': task}
+
+        def prepare_call(recipient, task):
+            return {'call_draft': {'recipient': library.label(recipient), 'task': library.label(task)},
+                    'answer': 'I drafted the call. Review it on the tablet before submitting for approval.'}
+
+        def routine_action(operation, name, steps):
+            try:
+                return routine_flows.command(operation, name, steps, tablet=source == 'app')
+            except ValueError as error:
+                if operation == 'run' and str(error) == 'Which routine? Give its exact name.' and name:
+                    return legacy(f'Run {name}')
+                return {'answer': str(error)}
+
+        return run_supervisor(library, memory, command, source, {
+            'active_document': options['active_document'],
+            'documents': document_action,
+            'research': lambda question: {**(research_question(library, f'Research {question}') or {}), 'research': True},
+            'directions': lambda origin, destination, mode: legacy(f'{mode} directions from {origin} to {destination}'),
+            'translate': lambda text, language: legacy(f'Translate “{text}” into {language}'),
+            'reminder': lambda title, when: legacy(f'Remind me to {title} {when}'),
+            'camera': camera_action,
+            'call': prepare_call,
+            'routine': routine_action,
+            'tablet': tablet_action,
+        })
 
     def assistant_reply(command, session, active_document=None, explicit_scene=False,
                         voice_anchor=None, voice_privacy=None, allow_camera=True, telegram_owner=None):
@@ -401,7 +486,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 return self.json_reply(detail)
             if library and self.path == '/workspace':
                 return self.json_reply({**library.snapshot(), 'privacy': frames.privacy(), 'phone': calls.snapshot(),
-                                        'deliveries': deliveries.snapshot(), 'conversation': library.conversation(), 'cloud_voice': bool(gateway and gateway.available())})
+                                        'deliveries': deliveries.snapshot(), 'conversation': library.conversation(), 'cloud_voice': bool(gateway and gateway.available()),
+                                        'agent_routines': routine_flows.snapshot() if routine_flows else [], 'supervisor': supervisor_enabled})
             if library and self.path == '/assistant/preferences':
                 return self.json_reply(memory.snapshot())
             if voice_jobs and urlsplit(self.path).path == '/voice/events':
@@ -636,6 +722,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 elif self.path == '/routines/run':
                     action = library.run_routine(data.get('id'))
                     return self.json_reply({'action': apply_routine(action)})
+                elif self.path == '/routines/agent':
+                    if not routine_flows or data.get('operation') not in ('resume', 'run', 'cancel'):
+                        raise ValueError('Choose an available routine action.')
+                    return self.json_reply(routine_flows.command(data['operation'], data.get('name'), None))
                 elif self.path == '/calls':
                     calls.draft(data)
                 elif self.path == '/calls/action':
@@ -895,7 +985,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 return self.voice_control_reply()
             if library and self.path in (
                 '/approvals', '/approvals/decision', '/reminders', '/reminders/cancel',
-                '/routines', '/routines/run', '/privacy', '/assistant/text', '/calls', '/calls/action',
+                '/routines', '/routines/run', '/routines/agent', '/privacy', '/assistant/text', '/calls', '/calls/action',
                 '/delivery', '/delivery/decision',
             ):
                 return self.update_workspace()

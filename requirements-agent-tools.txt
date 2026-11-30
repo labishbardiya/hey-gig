@@ -1,1 +1,4 @@
 fastmcp>=3.4,<4
+deepagents==0.7.43
+langchain-openai==1.8.5
+langgraph-checkpoint-sqlite==3.1.3

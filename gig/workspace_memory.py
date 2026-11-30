@@ -26,12 +26,15 @@ def workspace_context(library, memory, question):
                 f'SELECT prompt, answer, source FROM conversation WHERE id < ? AND ({conditions}) '
                 'ORDER BY id DESC LIMIT 4', params)]
         tables = {row['name'] for row in db.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('calls','deliveries')")}
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('calls','deliveries','agent_routines')")}
         calls = [dict(row) for row in db.execute(
             'SELECT id, status FROM calls ORDER BY id DESC LIMIT 5')] if 'calls' in tables else []
         deliveries = [dict(row) for row in db.execute(
             'SELECT id, document_id, channel, state FROM deliveries ORDER BY id DESC LIMIT 5'
         )] if 'deliveries' in tables else []
+        routines = [dict(row) for row in db.execute(
+            'SELECT name, state FROM agent_routines ORDER BY name LIMIT 12'
+        )] if 'agent_routines' in tables else []
     ranked = []
     for entry in library.recent_evidence():
         sources = []
@@ -57,7 +60,7 @@ def workspace_context(library, memory, question):
         'recent_documents': state['documents'][:5],
         'reminders': [{'title': row['title'], 'due': row['due']}
                       for row in state['reminders'] if row['state'] == 'scheduled'][:12],
-        'routines': [{'name': row['name'], 'action': row['action']} for row in state['routines'][:12]],
+        'routines': [*routines, *[{'name': row['name'], 'action': row['action']} for row in state['routines'][:12]]],
         'calls': calls,
         'deliveries': deliveries,
         'activity': [row['message'] for row in state['activity'][:8]],
