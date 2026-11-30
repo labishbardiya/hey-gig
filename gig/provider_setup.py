@@ -12,7 +12,7 @@ from tempfile import NamedTemporaryFile
 DIRECTORY = Path.home() / '.local/share/hey-gig'
 FILES = {'drive': 'google-drive-token', 'telegram': 'telegram-bot-token',
          'routes': 'google-routes-key', 'openai': 'openai-api-key',
-         'telegram-owner': 'telegram-owner-chat-id'}
+         'telegram-owner': 'telegram-owner-chat-id', 'nvidia': 'nvidia-api-key'}
 TELEGRAM_PATTERN = r'[0-9]{5,20}:[A-Za-z0-9_-]{20,128}'
 
 
@@ -33,6 +33,8 @@ def save(provider):
     value = getpass(f'Paste {provider} credential, then press Return: ').strip()
     if not value or len(value) > 4096 or not value.isascii() or any(char.isspace() for char in value):
         raise ValueError('Empty or invalid credential.')
+    if provider == 'nvidia' and not value.startswith('nvapi-'):
+        raise ValueError('Expected an NVIDIA API key beginning with nvapi-.')
     if provider == 'telegram' and not re.fullmatch(TELEGRAM_PATTERN, value):
         raise ValueError('Expected the bot token from BotFather.')
     if provider == 'telegram-owner' and not re.fullmatch(r'[1-9][0-9]{0,18}', value):

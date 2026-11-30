@@ -51,6 +51,24 @@ class VisionTests(unittest.TestCase):
         self.assertEqual(prefix, 'data:image/jpeg;base64')
         self.assertEqual(base64.b64decode(encoded), JPEG)
 
+    def test_nvidia_authorization_failure_falls_back_to_loopback(self):
+        with patch('gig.vision.read_private_value', return_value='fixture-key'), \
+                patch('gig.vision.http.client.HTTPSConnection') as nvidia:
+            cloud_response = nvidia.return_value.getresponse.return_value.__enter__.return_value
+            cloud_response.status = 403
+            answer = answer_frame(JPEG, 'What is this?', port=self.server.server_port,
+                                  provider='nvidia', cloud_model='google/gemma-3-4b-it')
+            self.assertEqual(answer, 'A red mug.')
+            request = nvidia.return_value.request.call_args.kwargs
+            self.assertEqual(json.loads(request['body'])['model'], 'google/gemma-3-4b-it')
+            self.assertEqual(nvidia.call_args.args[0], 'integrate.api.nvidia.com')
+            self.assertEqual(nvidia.return_value.request.call_args.kwargs['headers']['Authorization'],
+                             'Bearer fixture-key')
+            self.assertEqual(len(self.requests), 1)
+            nvidia.reset_mock()
+            answer_frame(JPEG, 'What is this?', port=self.server.server_port, provider='local')
+            nvidia.assert_not_called()
+
     def test_invalid_inputs_do_not_reach_model(self):
         for image, question in [(b'not a jpeg', 'What is this?'), (JPEG, '  '), (JPEG, 'x' * 501)]:
             with self.assertRaises(ValueError):

@@ -1,6 +1,7 @@
 """Manually saved camera photos, local analysis, and ordered document exports."""
 import base64
 from functools import lru_cache
+import os
 import re
 import subprocess
 import unicodedata
@@ -187,7 +188,11 @@ class Captures:
         if row['quality'] == 'low_detail':
             question += ' This image has low detail. State what is discernible and what cannot be read reliably.'
         try:
-            description = answer_frame(row['jpeg'], question).strip()[:1000]
+            provider = os.environ.get('GIG_CAPTURE_VISION_PROVIDER', 'local')
+            description = answer_frame(
+                row['jpeg'], question, provider=provider,
+                cloud_model=os.environ.get('GIG_NVIDIA_CAPTURE_MODEL'),
+            ).strip()[:1000]
             status = 'ready' if description else 'unavailable'
         except (VisionUnavailable, ValueError, OSError):
             description, status = '', 'unavailable'

@@ -490,6 +490,19 @@ explicit preferences into the agent's `hey-gig-preferences.md` memory
 file. SQLite remains the authoritative store.
 [Letta App Server](https://docs.letta.com/self-hosting/app-server)
 
+### NVIDIA vision
+
+Save the provider key on the backend with
+`python -m gig.provider_setup save nvidia`. Local vision is the default.
+Set `GIG_VISION_PROVIDER=nvidia` and restart the backend to send selected
+camera frames for explicit visual questions to NVIDIA. Set
+`GIG_CAPTURE_VISION_PROVIDER=nvidia` separately if saved photos should also
+be sent for background description. Set `GIG_NVIDIA_LIVE_MODEL` and
+`GIG_NVIDIA_CAPTURE_MODEL` to choose different models per task. Both fall
+back to `GIG_NVIDIA_VISION_MODEL`, which defaults to
+`nvidia/nemotron-3.5-super-vl-120b-a12b`. Provider failures fall back to the
+local vision server. The API key stays in the backend's private app directory.
+
 ### Shared GIG supervisor
 
 Install `requirements-agent-tools.txt` in the backend environment and set
