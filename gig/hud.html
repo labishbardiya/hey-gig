@@ -365,6 +365,10 @@ body .workspace #activity button.activity-row { display: flex; align-items: cent
 .automation-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 152px)); gap: 12px; }
 body.companion .square-tool { display: grid; place-content: center; justify-items: center; gap: 12px; aspect-ratio: 1; }
 .square-tool svg { color: var(--accent); width: 30px; height: 30px; }
+.conversation-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 16px; }
+.conversation-heading h2 { margin: 0; }
+.conversation-heading button { min-height: 44px; }
+#home-thread-feedback:empty { display: none; }
 .shared-thread { margin: 16px 0; padding: 0; list-style: none; }
 .shared-thread li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .shared-thread p { margin: 4px 0; white-space: pre-wrap; }
@@ -606,7 +610,12 @@ SOFTWARE.
   </div>
   <p id="home-reply" role="status"></p>
   <button id="home-review" hidden type="button" data-go="assistant">Review response</button>
-  <ul class="shared-thread" id="home-thread" aria-label="Conversation since opening the app" hidden></ul>
+  <div id="home-conversation-heading" class="conversation-heading" hidden>
+    <h2 id="home-conversation-title">Conversation</h2>
+    <button id="clear-home-thread" type="button" aria-controls="home-thread">Clear conversation</button>
+  </div>
+  <p id="home-thread-feedback" role="status"></p>
+  <ul class="shared-thread" id="home-thread" aria-labelledby="home-conversation-title" hidden></ul>
   <details id="home-assistant-details">
     <summary>Voice settings and response details</summary>
   </details>
@@ -1927,6 +1936,8 @@ function renderSharedThread(turns) {
   const list = byId('home-thread');
   const sessionTurns = turns.filter(turn => turn.id > homeHistoryFloor);
   list.hidden = sessionTurns.length === 0;
+  byId('home-conversation-heading').hidden = list.hidden;
+  if (sessionTurns.length) byId('home-thread-feedback').textContent = '';
   list.replaceChildren();
   for (const turn of sessionTurns.slice(-8)) {
     const row = document.createElement('li');
@@ -1958,6 +1969,18 @@ function renderSharedThread(turns) {
     list.append(row);
   }
 }
+byId('clear-home-thread').onclick = () => {
+  homeHistoryFloor = renderedThread ?? homeHistoryFloor;
+  const list = byId('home-thread');
+  list.replaceChildren();
+  list.hidden = true;
+  byId('home-conversation-heading').hidden = true;
+  byId('home-assistant-details').open = false;
+  byId('home-review').hidden = true;
+  byId('home-reply').textContent = '';
+  byId('home-question').focus();
+  byId('home-thread-feedback').textContent = 'Conversation cleared from Home.';
+};
 for (const button of document.querySelectorAll('[data-prompt]')) {
   button.onclick = () => {
     byId('home-question').value = button.dataset.prompt;
