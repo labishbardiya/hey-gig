@@ -239,7 +239,7 @@ body.companion .companion-nav button[aria-current]:not(:disabled):not(#connect):
   margin-inline-start: auto; min-width: 24px; text-align: center; padding-inline: 4px; border-radius: 8px;
   background: var(--app-action); color: var(--app-action-text); font-size: 12px; font-variant-numeric: tabular-nums;
 }
-.companion-nav svg, .conversation-actions svg, .tool-icon svg, .square-tool svg { width: 21px; height: 21px; flex: none; fill: none; }
+.companion-nav svg, .tool-icon svg, .square-tool svg { width: 21px; height: 21px; flex: none; fill: none; }
 .privacy-controls { display: flex; align-items: center; gap: 8px; }
 body .privacy-controls button[aria-pressed="true"]:not(:disabled):not(#connect):not(#export) {
   background: var(--app-action); color: var(--app-action-text); border-color: var(--app-action);
@@ -249,7 +249,6 @@ body.companion[data-screen-current=home] .intro { margin: 16px 0; }
 body.companion[data-screen-current=home] h1, .visually-hidden {
   position: absolute; width: 1px; height: 1px; padding: 0; overflow: clip; clip-path: inset(50%); white-space: nowrap;
 }
-body.companion[data-screen-current=home] #connection-status { text-align: end; }
 @media (min-width: 740px) {
   body.companion main { width: min(940px, calc(100% - 248px)); margin-left: max(224px, calc((100% - 768px) / 2)); }
   body.companion #open-tablet-nav { display: none; }
@@ -331,8 +330,6 @@ body.companion .home-stage.nav-active { width: 100%; min-height: 208px; }
 #navigation-controls { margin: -8px 0 16px; }
 #navigation-controls .controls { gap: 8px; }
 #navigation-controls p:empty { display: none; }
-.conversation-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.conversation-actions button, .tool-icon { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; }
 .tool-icon { width: 44px; padding: 0; }
 body #open-tablet-nav { padding: 0; }
 #connection-drawer, #activity-detail {
@@ -368,7 +365,13 @@ body.companion .square-tool { display: grid; place-content: center; justify-item
 .conversation-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .conversation-heading h2 { margin: 0; }
 .conversation-heading button { min-height: 44px; }
-#home-thread-feedback:empty { display: none; }
+#app-notice {
+  position: fixed; inset: auto 12px max(16px, env(safe-area-inset-bottom)); margin: 0 auto;
+  z-index: 5; width: fit-content; max-width: min(480px, calc(100% - 24px));
+  padding: 10px 16px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--app-well); color: var(--app-text); box-shadow: 0 8px 24px #0005;
+  pointer-events: none; overflow-wrap: anywhere;
+}
 .shared-thread { margin: 16px 0; padding: 0; list-style: none; }
 .shared-thread li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .shared-thread p { margin: 4px 0; white-space: pre-wrap; }
@@ -556,6 +559,8 @@ SOFTWARE.
     </button>
   </div>
 </header>
+<p id="app-notice" popover="manual" hidden aria-hidden="true"></p>
+<p id="app-announcement" class="visually-hidden" role="status"></p>
 <div class="intro"><button class="companion-only home-back" data-go="home" hidden type="button">Back to Home</button><h1 tabindex="-1">Document scanner</h1><p id="intro-copy">Capture pages and export one searchable PDF.</p><p id="connection-status" role="status">Disconnected</p></div>
 <section class="companion-only" data-screen="home" hidden aria-label="Home">
   <form class="ask-field" id="home-ask" role="search">
@@ -603,18 +608,12 @@ SOFTWARE.
       <button id="navigation-close" type="button">End guidance</button>
     </div>
   </div>
-  <div class="conversation-actions">
-    <button type="button" data-prompt="Call "><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg> Draft a call</button>
-    <button type="button" data-prompt="Directions from "><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg> Get directions</button>
-    <button id="navigation-replay" type="button">Replay navigation</button>
-  </div>
   <p id="home-reply" role="status"></p>
   <button id="home-review" hidden type="button" data-go="assistant">Review response</button>
   <div id="home-conversation-heading" class="conversation-heading" hidden>
     <h2 id="home-conversation-title">Conversation</h2>
     <button id="clear-home-thread" type="button" aria-controls="home-thread">Clear conversation</button>
   </div>
-  <p id="home-thread-feedback" role="status"></p>
   <ul class="shared-thread" id="home-thread" aria-labelledby="home-conversation-title" hidden></ul>
   <details id="home-assistant-details">
     <summary>Voice settings and response details</summary>
@@ -625,6 +624,7 @@ SOFTWARE.
     <form method="dialog"><button>Close</button></form></div>
   <div id="connection-fields"></div>
   <div id="connection-secondary" aria-label="Connection options"></div>
+  <p id="connection-current">Disconnected</p>
   <p id="connection-feedback" role="status"></p>
 </dialog>
 <div data-screen="scanner">
@@ -941,15 +941,6 @@ SOFTWARE.
     </ul>
   </div>
   <div class="nav-group">
-    <h2 id="nav-assist">Assist</h2>
-    <ul aria-labelledby="nav-assist">
-      <li><button type="button" data-go="translation" data-tab="translation"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-translation"/></svg><span>Translate</span></button></li>
-      <li><button type="button" data-go="maps" data-tab="maps"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg><span>Directions</span></button></li>
-      <li><button type="button" data-go="calls" data-tab="calls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg><span>Calls</span></button></li>
-      <li><button type="button" data-go="tools" data-tab="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tools"/></svg><span>Research &amp; vision</span></button></li>
-    </ul>
-  </div>
-  <div class="nav-group">
     <h2 id="nav-workspace">Workspace</h2>
     <ul aria-labelledby="nav-workspace">
       <li><button type="button" data-go="approvals" data-tab="approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-approvals"/></svg><span>Approvals</span><span class="nav-count" id="pending-approvals" hidden aria-hidden="true"></span></button></li>
@@ -1022,7 +1013,7 @@ function showScreen(view, scroll = true) {
     back.textContent = 'Back to Automations';
     back.onclick = () => showScreen('automations');
   }
-  byId('connection-status').hidden = companion && view !== 'home';
+  byId('connection-status').hidden = companion;
   for (const button of document.querySelectorAll('[data-tab]')) {
     if (button.dataset.tab === tab) button.setAttribute('aria-current', view === tab ? 'page' : 'location');
     else button.removeAttribute('aria-current');
@@ -1174,10 +1165,27 @@ async function update(camera, signal, headers) {
   }
 }
 
+let noticeTimer;
+function showNotice(message) {
+  const notice = byId('app-notice');
+  clearTimeout(noticeTimer);
+  notice.textContent = message;
+  byId('app-announcement').textContent = message;
+  notice.hidden = false;
+  if (notice.showPopover && !notice.matches(':popover-open')) notice.showPopover();
+  noticeTimer = setTimeout(() => {
+    notice.hidePopover?.();
+    notice.hidden = true;
+    byId('app-announcement').textContent = '';
+  }, 5000);
+}
+
 function setConnectionState(state) {
   if (connectionState === state) return;
   connectionState = state;
   byId('connection-status').textContent = state;
+  byId('connection-current').textContent = state;
+  if (companion && document.body.dataset.screenCurrent === 'home') showNotice(state);
   updateHomeCapture();
   if (state === 'Connected' &&
       byId('home-voice-status').textContent === 'Voice stopped because the connection was lost.') {
@@ -1198,7 +1206,6 @@ function setConnectionState(state) {
 async function pollWorkspace(activeSession) {
   if (session !== activeSession) return;
   if (navigator.onLine) {
-    if (connectionState === 'Disconnected') setConnectionState('Connecting...');
     await refreshWorkspace();
   }
   if (session === activeSession) {
@@ -1937,7 +1944,6 @@ function renderSharedThread(turns) {
   const sessionTurns = turns.filter(turn => turn.id > homeHistoryFloor);
   list.hidden = sessionTurns.length === 0;
   byId('home-conversation-heading').hidden = list.hidden;
-  if (sessionTurns.length) byId('home-thread-feedback').textContent = '';
   list.replaceChildren();
   for (const turn of sessionTurns.slice(-8)) {
     const row = document.createElement('li');
@@ -1959,6 +1965,19 @@ function renderSharedThread(turns) {
     if (turn.action?.pdf) {
       row.append(action('Save PDF', async () => saveAssistantPdf(turn.action.pdf)));
     }
+    if (turn.action?.translation_mode) {
+      const translation = document.createElement('button');
+      translation.type = 'button';
+      translation.textContent = turn.action.translation_mode === 'video' ? 'Choose video' : 'Open live translation';
+      translation.onclick = () => {
+        showScreen('translation');
+        if (turn.action.translation_mode === 'video') {
+          byId('video-form').closest('details').open = true;
+          byId('video-file').focus();
+        }
+      };
+      row.append(translation);
+    }
     if (turn.action?.call_draft) {
       const draft = document.createElement('button');
       draft.type = 'button';
@@ -1979,14 +1998,8 @@ byId('clear-home-thread').onclick = () => {
   byId('home-review').hidden = true;
   byId('home-reply').textContent = '';
   byId('home-question').focus();
-  byId('home-thread-feedback').textContent = 'Conversation cleared from Home.';
+  showNotice('Conversation cleared');
 };
-for (const button of document.querySelectorAll('[data-prompt]')) {
-  button.onclick = () => {
-    byId('home-question').value = button.dataset.prompt;
-    byId('home-question').focus();
-  };
-}
 byId('home-ask').onsubmit = async event => {
   event.preventDefault();
   const input = byId('home-question');
@@ -2075,7 +2088,8 @@ byId('home-capture-photo').onclick = async () => {
   status.textContent = 'Saving photo…';
   try {
     await workspaceRequest('/captures', {});
-    status.textContent = 'Photo saved in Library. Text and image analysis are running.';
+    status.textContent = '';
+    showNotice('Photo saved to Library');
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -2190,7 +2204,8 @@ captureForm.onsubmit = async event => {
     activeDocument = result.document;
     selectedCaptures.clear();
     photoFingerprint = undefined;
-    status.textContent = `Saved PDF ${result.document} in Library.`;
+    status.textContent = '';
+    showNotice(`PDF ${result.document} saved to Library`);
     await refreshWorkspace();
   } catch (error) {
     status.textContent = error.message;
@@ -2690,7 +2705,8 @@ let navigationFixTimer = null;
 
 function showAssistantNavigation(result) {
   if (!companion) return;
-  if (result.route_request) prepareRequestedRoute(result.route_request);
+  if (result.route_replay) replayNavigation();
+  else if (result.route_request) prepareRequestedRoute(result.route_request);
   else if (result.route?.steps?.length) openCameraRoute(result.route, result.route.travel_mode || 'walking');
 }
 
@@ -2864,18 +2880,18 @@ function startNavigationTracking() {
   }, { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
 }
 
-byId('navigation-replay').onclick = () => {
+function replayNavigation() {
   clearNavigationWatch();
   cameraRoute = { mode: 'replay', steps: replaySteps, index: 0 };
   byId('navigation-status').textContent = '';
   renderNavigation();
-};
+}
 byId('navigation-live').onclick = startNavigationTracking;
 byId('navigation-close').onclick = () => {
   clearNavigationWatch();
   cameraRoute = null;
   renderNavigation();
-  byId('navigation-replay').focus();
+  byId('home-question').focus();
 };
 byId('navigation-next').onclick = () => {
   if (cameraRoute && cameraRoute.index < cameraRoute.steps.length - 1) {

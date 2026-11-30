@@ -137,6 +137,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             action['route'] = {'url': result['route']['url']}
         if result.get('call_draft'):
             action['call_draft'] = result['call_draft']
+        if result.get('translation_mode'):
+            action['translation_mode'] = result['translation_mode']
         if result.get('pdf'):
             action['pdf'] = result['pdf']
         if result.get('focused_document'):
@@ -188,6 +190,27 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             pending = session in drafts and drafts[session][0] >= time.monotonic() - 1800
         document_reference = re.search(r'\b(?:scan|pdf|document|drive link)\b', command, re.I)
         if not pending:
+            request = command.strip()
+            if allow_camera and re.fullmatch(r'(?:start |show )?(?:navigation replay|replay navigation)[?.!]*', request, re.I):
+                return {'answer': 'Showing a sample route on the camera.', 'route_replay': True}
+            if re.fullmatch(r'(?:(?:start|open) )?(?:live translation|translate (?:a |this )?video)[?.!]*', request, re.I):
+                if not allow_camera:
+                    return {'answer': 'Use Ask GIG on the tablet for microphone or video translation. I can translate text here.'}
+                mode = 'video' if 'video' in request.casefold() else 'live'
+                return {'answer': 'Choose the video on the tablet.' if mode == 'video' else
+                        'Open live translation below to choose a speaker.', 'translation_mode': mode}
+            translation = re.fullmatch(r'(?:(?:can|could) you |please )?translate (.+?) (?:into|to) (english|hindi|hinglish)[?.!]*',
+                                       request, re.I)
+            if translation:
+                phrase = translation[1].strip().strip('“”"')
+                target = translation[2].title()
+                source = 'Hindi' if re.search(r'[\u0900-\u097f]', phrase) else 'English'
+                if target == source:
+                    return {'answer': phrase}
+                try:
+                    return {'answer': translate_text(phrase, source if target != 'English' else 'Hindi or Hinglish', target)}
+                except (ValueError, OSError, subprocess.SubprocessError) as error:
+                    return {'answer': str(error) if isinstance(error, ValueError) else 'The local translation service is unavailable.'}
             route = re.fullmatch(
                 r'(?:(?:get )?(walking |driving |cycling |transit )?(?:directions|route)|how do I (walk|drive))'
                 r' from (.+?) to (.+?)[.?!]*', command.strip(), re.I)
@@ -196,7 +219,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                         'transit': 'transit'}.get((route[1] or route[2] or '').strip().lower(), 'driving')
                 origin, destination = route[3], route[4]
                 if origin.casefold() in {'here', 'my location', 'current location', 'my current location'}:
-                    return {'answer': f'Open Maps on the tablet and choose Use tablet location to navigate to {destination}.',
+                    return {'answer': f'Use the camera guidance controls on the tablet to navigate to {destination}.',
                             'route_request': {'destination': destination, 'mode': mode}}
                 estimate = directions(origin, destination, mode, estimate=True, steps=True)
                 heading = f"Directions from {origin} to {destination}."

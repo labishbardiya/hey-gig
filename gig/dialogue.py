@@ -210,7 +210,7 @@ def advance(library, command, draft=None, *, now=None):
         elif not draft.get('task'):
             field, question = 'task', 'What should I ask or tell them?'
         else:
-            return {'answer': 'Review this in Calls. Choose a call mode before submitting for approval.',
+            return {'answer': 'I prepared a call draft. Review it on the tablet and choose a call mode before submitting for approval.',
                     'call_draft': {key: draft[key] for key in ('recipient', 'task')}}, None
     draft['field'] = field
     return {'answer': question, 'pending': {'intent': draft['intent'], 'field': field}}, draft

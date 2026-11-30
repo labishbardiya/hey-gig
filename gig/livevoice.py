@@ -306,7 +306,7 @@ class LiveVoiceGateway:
                         answer = result.get('answer') if isinstance(result, dict) else result
                         answer = str(answer or 'The local task returned no answer.')[:1200]
                         if isinstance(result, dict) and session.allowed() and not session.ended.is_set():
-                            navigation = {key: result[key] for key in ('route', 'route_request') if key in result}
+                            navigation = {key: result[key] for key in ('route', 'route_request', 'route_replay') if key in result}
                             if navigation and len(json.dumps(navigation, ensure_ascii=False).encode()) <= 48 * 1024:
                                 session.publish('navigation', **navigation)
                     except Exception:
