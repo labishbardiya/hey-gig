@@ -167,6 +167,9 @@ def synthesize(text, voice=None, *, rate=None):
 
 
 def synthesize_assistant(text):
+    from gig.markdown_output import spoken_markdown
+
+    text = spoken_markdown(text)
     language = 'HI' if re.search(r'[\u0900-\u097f]', text) else 'EN'
     override = os.environ.get(f'GIG_ASSISTANT_VOICE_{language}')
     voice = override or ('Lekha' if language == 'HI' else 'Tara')

@@ -526,6 +526,33 @@ setup** in Automations. Then say “Run the Study routine.” Supported steps
 are playing a playlist, pausing capture, and opening a tablet screen.
 Routine runs are initiated manually or by a conversational request.
 
+Research reports and longer responses use Markdown on the desktop and
+tablet, with a locally bundled markdown-it 15.0.3 renderer. Telegram uses
+rich text where supported.
+
+### Connectors and written routines
+
+Open **Connectors** on the tablet for current setup status. To add an
+[AnythingMCP](https://anythingmcp.com/guides/getting-started) gateway, publish a
+scoped MCP server in AnythingMCP, configure read-only tools for it, and mint
+a bearer token for that server. On the Hey GIG backend, set
+`GIG_ANYTHINGMCP_URL` to its MCP endpoint (for example
+`http://127.0.0.1:4000/mcp`), and set `GIG_ANYTHINGMCP_READ_TOOLS` to the
+comma-separated names of operations Hey GIG may call. Store the token via
+`python -m gig.provider_setup save anythingmcp` or use
+`GIG_ANYTHINGMCP_TOKEN`. Remote endpoints require HTTPS. Optionally set
+`GIG_ANYTHINGMCP_SETUP_URL` to your gateway dashboard. Restart the backend
+and refresh **Connectors**. Hey GIG checks both the configured allowlist and
+the gateway's read-only declaration before a tool can be used.
+
+In **Automations → Routines**, name the routine and write its actions. Try
+“Pause the camera and microphone, then open the library.” GIG previews the
+ordered steps and the connectors they require. The preview stays available while you open Connectors.
+Music steps ask for Music Assistant when its player is
+unavailable, and external lookups require a matching read-only AnythingMCP
+tool. After the required connectors are ready, save the preview and select
+**Run** when you want it to execute. Routines currently use manual starts.
+
 ### Send Telegram messages to contacts
 
 Ask the recipient to open your existing Hey GIG Telegram bot and tap **Start**.

@@ -44,6 +44,7 @@ build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 mkdir -p "$build/classes" "$build/dex" "$build/res/xml" "$build/assets" build
 cp ../gig/hud.html "$build/assets/companion.html"
+cp ../gig/vendor/markdown-it.min.js ../gig/vendor/markdown-it.LICENSE "$build/assets/"
 if [ -n "${GIG_TABLET_CA:-}" ] || [ -n "${GIG_TABLET_HOST:-}" ]; then
     test -f "${GIG_TABLET_CA:?Missing tablet CA certificate}"
     printf '%s' "${GIG_TABLET_HOST:?Missing tablet hostname}" |

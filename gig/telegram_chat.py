@@ -5,6 +5,7 @@ import logging
 import os
 import sqlite3
 
+from gig.markdown_output import is_markdown, telegram_rich_html
 from gig.messaging import MessagingError, _telegram_token, paired_telegram_chat, send_telegram
 
 
@@ -31,6 +32,23 @@ def telegram_request(token, method, payload):
         connection.close()
 
 
+def send_assistant_reply(token, chat_id, text):
+    if is_markdown(text):
+        try:
+            content = telegram_rich_html(text[:8000])
+        except ImportError:
+            content = ''
+        if content:
+            try:
+                return telegram_request(token, 'sendRichMessage', {
+                    'chat_id': chat_id, 'rich_message': {'html': content},
+                })
+            except TelegramRequestError as error:
+                if error.status not in (400, 404):
+                    raise
+    return telegram_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text[:4000]})
+
+
 class TelegramChat:
     def __init__(self, library, reply):
         self.library = library
@@ -55,8 +73,13 @@ class TelegramChat:
                 (int(cursor['value']),)).fetchone()
         if not turn:
             return
-        message = f"Hey GIG app\nYou: {turn['prompt']}\nGIG: {turn['answer']}"
-        telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': message[:4000]})
+        if is_markdown(turn['answer']):
+            from gig.research import markdown_literal
+            message = f"**Hey GIG app**\n\nYou: {markdown_literal(turn['prompt'])}\n\n{turn['answer']}"
+            send_assistant_reply(token, self.owner, message)
+        else:
+            message = f"Hey GIG app\nYou: {turn['prompt']}\nGIG: {turn['answer']}"
+            telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': message[:4000]})
         with self.library.connect() as db:
             db.execute('UPDATE settings SET value=? WHERE name=? AND CAST(value AS INTEGER) < ?',
                        (str(turn['id']), setting, turn['id']))
@@ -134,4 +157,4 @@ class TelegramChat:
                     answer += f"\nRecipient: {draft['recipient']}\nInstructions: {draft['task']}"
             except ValueError as error:
                 answer = str(error)
-        telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': answer[:4000]})
+        send_assistant_reply(token, self.owner, answer)

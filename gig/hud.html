@@ -189,6 +189,17 @@ body.companion .workspace section, body.companion .scan-review {
   padding: clamp(16px, 4vw, 32px); border-radius: 20px; box-shadow: none; backdrop-filter: none;
 }
 body.companion .workspace form { max-width: 576px; gap: 16px; }
+.routine-plan { border-top: 1px solid var(--line); padding-top: 12px; margin-block: 4px 16px; }
+.routine-plan h3 { margin: 0 0 8px; text-wrap: balance; }
+.routine-plan p, .connector-row p { margin: 4px 0; color: var(--muted); }
+.routine-plan ol { margin: 8px 0 16px; padding-inline-start: 1.4em; }
+#routine-plan-steps li { border: none; padding: 3px 0; }
+#routine-plan-status:empty, #connector-status:empty { display: none; }
+#routine-form .routine-fields { display: grid; gap: 8px; }
+.connector-row h3 { margin: 0; padding: 0; }
+.connector-row a { display: inline-block; margin-block: 6px 2px; }
+.connector-state { color: var(--muted); font-size: .875rem; }
+.connector-tools li { font: .875rem ui-monospace, monospace; border-top: none; padding: 4px 0; overflow-wrap: anywhere; }
 body.companion input:not([type=checkbox]), body.companion select, body.companion textarea {
   min-height: 44px; padding: 8px 12px; font: inherit; color: var(--ink);
   background: var(--input); border: 1px solid var(--line); border-radius: 12px;
@@ -387,8 +398,29 @@ body.companion form.agent-manual[data-agent-requested] { display: grid; }
   pointer-events: none; overflow-wrap: anywhere;
 }
 .shared-thread { margin: 16px 0; padding: 0; list-style: none; }
-.shared-thread li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
-.shared-thread p { margin: 4px 0; white-space: pre-wrap; }
+.shared-thread > li { padding: 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.markdown-body {
+  max-width: 72ch; margin-block: 8px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap;
+}
+.markdown-body:empty { display: none; }
+.markdown-body :is(h2, h3, h4, h5, h6) { margin: 1.1em 0 .4em; font-weight: 650; line-height: 1.3; }
+.markdown-body > :first-child { margin-block-start: 0; }
+.markdown-body :is(p, pre, blockquote, ul, ol, .markdown-table) { margin: .6em 0; white-space: normal; }
+body .markdown-body :is(ul, ol) { padding-inline-start: 1.5em; }
+body .markdown-body ul { list-style: disc; }
+body .markdown-body li { border: 0; padding: 0; margin: .2em 0; }
+.markdown-body blockquote { padding-inline-start: 12px; border-inline-start: 2px solid var(--line); color: var(--muted); }
+.markdown-body pre {
+  white-space: pre; overflow-x: auto; padding: 12px; background: var(--input);
+  border: 1px solid var(--line); border-radius: 10px;
+}
+.markdown-body code { font: .9em ui-monospace, monospace; }
+.markdown-body p code, .markdown-body li > code { background: var(--input); padding: .08em .3em; border-radius: 4px; }
+.markdown-table { overflow: auto; }
+.markdown-body table { border-collapse: collapse; width: 100%; text-align: start; white-space: normal; }
+.markdown-body :is(th, td) { border: 1px solid var(--line); padding: 8px 12px; text-align: start; }
+.markdown-body th { background: var(--input); }
+.markdown-body a { color: var(--accent); text-decoration: underline; text-underline-offset: .18em; }
 .shared-thread small { color: var(--muted); }
 @media (max-width: 420px) {
   body.companion header, body.companion .privacy-controls { gap: 6px; }
@@ -746,6 +778,7 @@ SOFTWARE.
       <p id="activity-date"></p>
       <h3 id="activity-sources-title" hidden>Sources</h3>
       <p id="activity-source-status"></p>
+      <div class="markdown-body" id="activity-research-report"></div>
       <ul id="activity-sources"></ul>
     </dialog>
   </section>
@@ -777,16 +810,48 @@ SOFTWARE.
     <div class="create-row"><h2>Saved routines</h2>
       <button class="create-button" type="button" data-editor="routine-form" aria-controls="routine-form" aria-expanded="false" aria-label="Create routine" title="Create routine"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
     </div>
-    <form id="routine-form" hidden>
+    <form id="routine-form" class="call-form" hidden>
       <label>Name <input id="routine-name" required maxlength="200"></label>
-      <label>Action <select id="routine-action"><option value="privacy">Pause camera and mic</option><option value="scan">Open scanner</option><option value="library">Open library</option>
-      <option value="reminders">Open reminders</option><option value="translation">Open translation</option>
-      <option value="maps">Open Maps</option></select></label>
-      <label><input type="checkbox" id="routine-private"> Pause camera and mic first</label>
-      <button>Save routine</button>
+      <div class="routine-fields" id="routine-legacy-fields">
+        <label>Action <select id="routine-action"><option value="privacy">Pause camera and mic</option><option value="scan">Open scanner</option><option value="library">Open library</option>
+        <option value="reminders">Open reminders</option><option value="translation">Open translation</option>
+        <option value="maps">Open Maps</option></select></label>
+        <label><input type="checkbox" id="routine-private"> Pause camera and mic first</label>
+      </div>
+      <label id="routine-instructions-label" hidden>
+        What should this routine do?
+        <textarea id="routine-instructions" rows="4" maxlength="1200"
+          placeholder="Play my Focus Mix playlist, then open Library." aria-describedby="routine-plan-status"></textarea>
+      </label>
+      <div class="controls"><button type="submit" id="routine-submit">Save routine</button></div>
+      <p id="routine-plan-status" role="status"></p>
+      <div id="routine-plan" class="routine-plan" hidden>
+        <h3 id="routine-plan-heading" tabindex="-1">Proposed steps</h3>
+        <p id="routine-plan-summary"></p>
+        <ol id="routine-plan-steps"></ol>
+        <div id="routine-plan-dependencies" hidden>
+          <h3>Required connectors</h3>
+          <ul id="routine-plan-connectors"></ul>
+        </div>
+        <p id="routine-plan-readiness"></p>
+        <div class="controls">
+          <button id="routine-plan-save" type="button">Save routine</button>
+          <button id="routine-plan-check" type="button" hidden>Check connections</button>
+          <button id="routine-plan-open-connectors" type="button" hidden>View connectors</button>
+        </div>
+      </div>
     </form>
     <ul id="routines"></ul>
     <p id="routine-agent-status" role="status"></p>
+  </section>
+  <section class="companion-only" data-screen="connectors" hidden aria-label="Connected services">
+    <div class="create-row">
+      <h2>Services</h2>
+      <button id="refresh-connectors" type="button">Check connections</button>
+    </div>
+    <div class="controls"><button type="button" id="return-to-routine" hidden>Return to routine</button></div>
+    <p id="connector-status" role="status"></p>
+    <ul id="connector-list"></ul>
   </section>
 </div>
 <div class="workspace">
@@ -834,12 +899,13 @@ SOFTWARE.
     </form>
     <p id="assistant-transcript"></p>
     <button id="assistant-cancel" type="button" hidden>Cancel draft</button>
-    <p id="assistant-answer" role="status"></p>
+    <div class="markdown-body" id="assistant-answer" role="status"></div>
     <p id="assistant-frame-evidence" hidden></p>
     <audio id="assistant-audio" controls hidden></audio>
     <details id="project-brief" class="call-form" hidden>
       <summary>Project brief</summary>
-      <label>Markdown draft <textarea id="project-markdown" rows="12" readonly></textarea></label>
+      <div class="markdown-body" id="project-preview"></div>
+      <label>Markdown draft <textarea id="project-markdown" rows="6" readonly></textarea></label>
     </details>
     <button id="assistant-source" type="button" hidden>Download source PDF</button>
     <ul id="assistant-documents" aria-label="Matching scan pages" hidden></ul>
@@ -910,7 +976,7 @@ SOFTWARE.
 </div>
 <div class="workspace">
   <section data-screen="tools">
-    <p id="agent-research-result" class="companion-only agent-result">Ask GIG to research a topic. Sources and evidence appear in Activity.</p>
+    <div id="agent-research-result" class="companion-only markdown-body">Ask GIG to research a topic. Sources and evidence appear in Activity.</div>
     <div class="agent-manual">
     <h2>Ask about the camera</h2>
     <form id="vision-form" class="call-form">
@@ -1004,6 +1070,7 @@ SOFTWARE.
       <li><button type="button" data-go="approvals" data-tab="approvals"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-approvals"/></svg><span>Approvals</span><span class="nav-count" id="pending-approvals" hidden aria-hidden="true"></span></button></li>
       <li><button type="button" data-go="activity" data-tab="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-activity"/></svg><span>Activity</span></button></li>
       <li><button type="button" data-go="automations" data-tab="automations"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-routines"/></svg><span>Automations</span></button></li>
+      <li><button type="button" data-go="connectors" data-tab="connectors"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-connection"/></svg><span>Connectors</span></button></li>
     </ul>
   </div>
 </nav>
@@ -1011,6 +1078,7 @@ SOFTWARE.
   <form method="dialog"><button autofocus>Close</button></form>
 </dialog>
 </main>
+<script src="/assets/markdown-it.js"></script>
 <script>
 const byId = id => document.getElementById(id);
 const companion = new URLSearchParams(location.search).has('companion');
@@ -1060,7 +1128,7 @@ function showScreen(view, scroll = true) {
   }
   const selected = nav.querySelector(`[data-view="${view}"]`);
   const tab = ['routines', 'reminders'].includes(view) ? 'automations' : view;
-  const titles = { home: 'Home', automations: 'Automations', assistant: 'Ask GIG', tools: 'Research', maps: 'Directions', translation: 'Translation' };
+  const titles = { home: 'Home', automations: 'Automations', connectors: 'Connectors', assistant: 'Ask GIG', tools: 'Research', maps: 'Directions', translation: 'Translation' };
   const heading = document.querySelector('h1');
   heading.textContent = companion ? (titles[view] || selected?.textContent) : selected?.textContent;
   document.body.dataset.screenCurrent = view;
@@ -1092,6 +1160,10 @@ function showScreen(view, scroll = true) {
     details.querySelector('summary').focus({ preventScroll: true });
   }
   if (companion && view === 'library' && connectionState === 'Connected') refreshCapturedPhotos();
+  if (companion && view === 'connectors') {
+    byId('return-to-routine').hidden = !routinePlan?.plan_id;
+    refreshConnectors();
+  }
 }
 nav.hidden = false;
 for (const button of nav.querySelectorAll('button')) {
@@ -1519,7 +1591,15 @@ async function workspaceRequest(path, data, signal) {
     options.method = 'POST';
     options.body = JSON.stringify(data);
   }
-  const response = await fetch(path, options);
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new Error('Could not reach Hey GIG. Check the server address in Glasses connection and confirm both devices are on the same network.');
+    }
+    throw error;
+  }
   if (!response.ok) {
     const error = new Error((await response.text()) || 'Workspace request failed.');
     error.status = response.status;
@@ -1615,11 +1695,211 @@ formAction('reminder-form', '/reminders', () => ({
   title: byId('reminder-title').value,
   due: new Date(byId('reminder-due').value).toISOString()
 }));
-formAction('routine-form', '/routines', () => ({
-  name: byId('routine-name').value,
-  action: byId('routine-private').checked && byId('routine-action').value !== 'privacy'
-    ? ['privacy', byId('routine-action').value] : byId('routine-action').value
-}));
+const routineForm = byId('routine-form');
+const routineInstructions = byId('routine-instructions');
+const routineSubmit = byId('routine-submit');
+const routinePlanStatus = byId('routine-plan-status');
+const connectorStatus = byId('connector-status');
+let routinePlan;
+let routineRequest;
+let routineSaving = false;
+let connectorRequest;
+let connectorKey;
+
+function connectorSetupLink(connector) {
+  if (!connector.setup_url || !publicLink(connector.setup_url)) return null;
+  const link = document.createElement('a');
+  link.href = connector.setup_url;
+  link.textContent = 'Set up ' + connector.label;
+  bindPublicLink(link);
+  return link;
+}
+
+function drawRoutinePlan() {
+  const panel = byId('routine-plan');
+  panel.hidden = !routinePlan?.steps?.length;
+  if (panel.hidden) return;
+  byId('routine-plan-summary').textContent = routinePlan.summary || '';
+  byId('routine-plan-steps').replaceChildren(...routinePlan.steps.map(step => {
+    const entry = document.createElement('li');
+    entry.textContent = step.label;
+    return entry;
+  }));
+  const dependencies = routinePlan.connectors || [];
+  byId('routine-plan-dependencies').hidden = !dependencies.length;
+  renderList('routine-plan-connectors', dependencies, (row, connector) => {
+    row.textContent = connector.label + (connector.ready ? ' · Ready' : ' · Setup needed');
+    const link = !connector.ready && connectorSetupLink(connector);
+    if (link) row.append(document.createElement('br'), link);
+  }, '');
+  byId('routine-plan-readiness').textContent = routinePlan.ready
+    ? 'Ready to save.' : 'Set up the required connectors before saving.';
+  byId('routine-plan-save').disabled = routineSaving || !routinePlan.ready || !routinePlan.plan_id;
+  byId('routine-plan-check').hidden = !dependencies.length;
+  byId('routine-plan-open-connectors').hidden = !dependencies.length;
+}
+
+function updatePlanConnectors(connectors) {
+  if (!routinePlan?.plan_id || !routinePlan.connectors?.length) return;
+  routinePlan.connectors = routinePlan.connectors.map(dependency => {
+    const connector = connectors.find(entry => entry.id === dependency.id);
+    return connector ? { ...dependency, ...connector } : { ...dependency, ready: false };
+  });
+  routinePlan.ready = routinePlan.connectors.every(connector => connector.ready);
+  drawRoutinePlan();
+}
+
+function refreshConnectors() {
+  if (connectorRequest) return connectorRequest;
+  if (connectionState !== 'Connected') {
+    connectorStatus.textContent = 'Connect to the Hey GIG server to check connector status.';
+    return Promise.resolve(false);
+  }
+  const button = byId('refresh-connectors');
+  button.disabled = true;
+  connectorStatus.textContent = 'Checking connections…';
+  connectorRequest = (async () => {
+    try {
+      const response = await workspaceRequest('/connectors', undefined, AbortSignal.timeout(12000));
+      const { connectors } = await response.json();
+      const key = JSON.stringify(connectors);
+      if (key !== connectorKey) {
+        renderList('connector-list', connectors, (row, connector) => {
+          row.className = 'connector-row';
+          const heading = document.createElement('h3');
+          heading.textContent = connector.label;
+          const description = document.createElement('p');
+          description.textContent = connector.description;
+          const status = document.createElement('span');
+          status.className = 'connector-state';
+          const labels = { ready: 'Ready', needs_setup: 'Setup needed', unavailable: 'Unavailable' };
+          status.textContent = labels[connector.status] || (connector.ready ? 'Ready' : 'Setup needed');
+          row.append(heading, status, description);
+          const setup = connectorSetupLink(connector);
+          if (setup) row.append(setup);
+          if (connector.tools?.length) {
+            const details = document.createElement('details');
+            details.className = 'connector-tools';
+            const summary = document.createElement('summary');
+            summary.textContent = 'Available tools';
+            const tools = document.createElement('ul');
+            for (const tool of connector.tools) {
+              const entry = document.createElement('li');
+              entry.textContent = tool.label || tool.name || tool;
+              tools.append(entry);
+            }
+            details.append(summary, tools);
+            row.append(details);
+          }
+        }, 'No connectors available on this server.');
+        connectorKey = key;
+      }
+      connectorStatus.textContent = '';
+      updatePlanConnectors(connectors);
+      return true;
+    } catch (error) {
+      connectorStatus.textContent = error.message;
+      return false;
+    } finally {
+      button.disabled = false;
+      connectorRequest = undefined;
+    }
+  })();
+  return connectorRequest;
+}
+
+byId('refresh-connectors').onclick = refreshConnectors;
+byId('return-to-routine').onclick = () => {
+  showScreen('routines');
+  byId('routine-plan-heading').focus();
+};
+byId('routine-plan-open-connectors').onclick = () => showScreen('connectors');
+byId('routine-plan-check').onclick = async () => {
+  routinePlanStatus.textContent = 'Checking connections…';
+  const ok = await refreshConnectors();
+  routinePlanStatus.textContent = ok ? '' : connectorStatus.textContent;
+};
+byId('routine-plan-save').onclick = async event => {
+  const button = event.currentTarget;
+  if (button.disabled || !routinePlan?.plan_id || !routinePlan.ready) return;
+  const plan = routinePlan;
+  const name = byId('routine-name');
+  routineSaving = true;
+  button.disabled = true;
+  name.readOnly = true;
+  routineInstructions.readOnly = true;
+  routineSubmit.disabled = true;
+  routineForm.setAttribute('aria-busy', 'true');
+  routinePlanStatus.textContent = 'Saving routine…';
+  try {
+    const response = await workspaceRequest('/routines/save-plan', { plan_id: plan.plan_id });
+    const result = await response.json();
+    routineForm.reset();
+    routinePlan = undefined;
+    drawRoutinePlan();
+    setEditorOpen('routine-form', false);
+    document.querySelector('[data-editor="routine-form"]').focus();
+    byId('routine-agent-status').textContent = result.answer || 'Routine saved.';
+    await refreshWorkspace();
+  } catch (error) {
+    routinePlanStatus.textContent = error.message;
+  } finally {
+    routineSaving = false;
+    name.readOnly = false;
+    routineInstructions.readOnly = false;
+    routineForm.removeAttribute('aria-busy');
+    routineSubmit.disabled = false;
+    drawRoutinePlan();
+  }
+};
+
+if (companion) {
+  byId('routine-legacy-fields').hidden = true;
+  byId('routine-instructions-label').hidden = false;
+  routineInstructions.required = true;
+  routineSubmit.textContent = 'Plan routine';
+  routineForm.oninput = () => {
+    routineRequest?.abort();
+    routinePlan = undefined;
+    routinePlanStatus.textContent = '';
+    drawRoutinePlan();
+  };
+  routineForm.onsubmit = async event => {
+    event.preventDefault();
+    if (routineSubmit.disabled) return;
+    const request = new AbortController();
+    routineRequest = request;
+    routineSubmit.disabled = true;
+    routineForm.setAttribute('aria-busy', 'true');
+    routinePlan = undefined;
+    drawRoutinePlan();
+    routinePlanStatus.textContent = 'Planning your routine…';
+    try {
+      const response = await workspaceRequest('/routines/plan', {
+        name: byId('routine-name').value, instructions: routineInstructions.value
+      }, AbortSignal.any([request.signal, AbortSignal.timeout(45000)]));
+      const plan = await response.json();
+      if (request.signal.aborted) return;
+      routinePlan = plan;
+      drawRoutinePlan();
+      routinePlanStatus.textContent = plan.question || '';
+      if (plan.question) routineInstructions.focus();
+      else if (plan.steps?.length) byId('routine-plan-heading').focus();
+    } catch (error) {
+      if (!request.signal.aborted) routinePlanStatus.textContent = error.message;
+    } finally {
+      routineRequest = undefined;
+      routineForm.removeAttribute('aria-busy');
+      routineSubmit.disabled = false;
+    }
+  };
+} else {
+  formAction('routine-form', '/routines', () => ({
+    name: byId('routine-name').value,
+    action: byId('routine-private').checked && byId('routine-action').value !== 'privacy'
+      ? ['privacy', byId('routine-action').value] : byId('routine-action').value
+  }));
+}
 for (const [device, { button }] of Object.entries(privacyControls)) {
   button.onclick = async () => {
     const paused = !(device === 'camera' ? privacyPaused : microphonePaused);
@@ -1676,6 +1956,7 @@ async function showActivityDetail(entry, type) {
   byId('activity-sources-title').hidden = true;
   sources.replaceChildren();
   byId('activity-source-status').textContent = '';
+  byId('activity-research-report').textContent = '';
   dialog.showModal();
   dialog.addEventListener('close', () => {
     if (trigger?.isConnected) trigger.focus();
@@ -1694,6 +1975,7 @@ async function showActivityDetail(entry, type) {
         return;
       }
     }
+    renderMarkdown(byId('activity-research-report'), detail.markdown || '');
     byId('activity-sources-title').hidden = false;
     sourceRows(sources, entries);
   } catch (error) {
@@ -1712,6 +1994,7 @@ function sourceRows(target, sources) {
     link.rel = 'noopener noreferrer';
     link.target = '_blank';
     link.textContent = source.title || source.url;
+    bindPublicLink(link);
     const excerpt = document.createElement('p');
     excerpt.className = 'call-task';
     excerpt.textContent = source.excerpt || '';
@@ -2072,7 +2355,9 @@ async function refreshWorkspace() {
       byId('connection').dataset.connected = 'true';
     }
     byId('workspace-status').textContent = '';
+    const reconnected = connectionState !== 'Connected';
     setConnectionState('Connected');
+    if (reconnected && document.body.dataset.screenCurrent === 'connectors') refreshConnectors();
     refreshVoiceUI();
     refreshVoicePlan();
     if (session && window.HeyGigDevice && tokenSavedFor !== byId('token').value) {
@@ -2098,11 +2383,72 @@ async function refreshWorkspace() {
   }
 }
 
+function publicLink(href) {
+  if (!/^https?:\/\//i.test(href)) return false;
+  try {
+    const url = new URL(href);
+    return Boolean(url.hostname && !url.username && !url.password);
+  } catch (_) {
+    return false;
+  }
+}
+
+function bindPublicLink(link) {
+  if (!publicLink(link.href)) {
+    link.removeAttribute('href');
+    return;
+  }
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  if (window.HeyGigDevice?.openPublicLink) {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      if (event.isTrusted) window.HeyGigDevice.openPublicLink(link.href);
+    });
+  }
+}
+
+const markdownParser = window.markdownit?.({ html: false });
+if (markdownParser) {
+  markdownParser.validateLink = publicLink;
+  markdownParser.renderer.rules.image = (tokens, index) =>
+    markdownParser.utils.escapeHtml(tokens[index].content || 'Image');
+  for (const rule of ['heading_open', 'heading_close']) {
+    markdownParser.renderer.rules[rule] = (tokens, index, options, env, renderer) => {
+      tokens[index].tag = 'h' + Math.min(6, Number(tokens[index].tag[1]) + 1);
+      return renderer.renderToken(tokens, index, options);
+    };
+  }
+}
+
+function renderMarkdown(target, text) {
+  const content = String(text || '');
+  if (!markdownParser || !content) {
+    target.textContent = content;
+    return;
+  }
+  target.innerHTML = markdownParser.render(content);
+  for (const link of target.querySelectorAll('a')) bindPublicLink(link);
+  for (const table of target.querySelectorAll('table')) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'markdown-table';
+    wrapper.tabIndex = 0;
+    wrapper.setAttribute('role', 'region');
+    wrapper.setAttribute('aria-label', 'Scrollable table');
+    table.replaceWith(wrapper);
+    wrapper.append(table);
+  }
+}
+
 function renderAgentResults(turns) {
   const research = turns.findLast(turn => turn.action?.research);
   const translation = turns.findLast(turn => turn.action?.translation_text);
   const directions = turns.findLast(turn => turn.action?.route?.url);
-  if (research) byId('agent-research-result').textContent = research.answer;
+  const report = byId('agent-research-result');
+  if (research && report.dataset.turn !== String(research.id)) {
+    renderMarkdown(report, research.answer);
+    report.dataset.turn = String(research.id);
+  }
   if (translation) byId('agent-translation-result').textContent = translation.answer;
   if (directions) {
     byId('agent-directions-result').textContent = directions.answer;
@@ -2128,10 +2474,11 @@ function renderSharedThread(turns) {
     const row = document.createElement('li');
     const prompt = document.createElement('strong');
     const channel = document.createElement('small');
-    const answer = document.createElement('p');
+    const answer = document.createElement('div');
+    answer.className = 'markdown-body';
     prompt.textContent = turn.prompt;
     channel.textContent = turn.source === 'telegram' ? 'Telegram' : 'Hey GIG';
-    answer.textContent = turn.answer;
+    renderMarkdown(answer, turn.answer);
     row.append(prompt, document.createElement('br'), channel, answer);
     if (turn.action?.telegram_message) {
       const review = document.createElement('button');
@@ -2458,7 +2805,7 @@ async function runAssistant(mode, data, stayHome = false) {
     byId('assistant-command').value = '';
     byId('assistant-command').placeholder = result.pending ? 'Reply here or use Talk' : '';
     if (!stayHome && mode === 'text' && result.pending) byId('assistant-command').focus();
-    answer.textContent = [result.answer, result.audio_warning].filter(Boolean).join(' ');
+    renderMarkdown(answer, [result.answer, result.audio_warning].filter(Boolean).join('\n\n'));
     if (result.frames_used) {
       frameEvidence.textContent = `Used ${result.frames_used} camera frame${result.frames_used === 1 ? '' : 's'}.`;
       frameEvidence.hidden = false;
@@ -2466,6 +2813,7 @@ async function runAssistant(mode, data, stayHome = false) {
     if (result.audio) await playReply(byId('assistant-audio'), result.audio);
     if (result.project_brief) {
       byId('project-markdown').value = result.project_brief;
+      renderMarkdown(byId('project-preview'), result.project_brief);
       byId('project-brief').hidden = false;
       byId('project-brief').open = true;
     }
@@ -2770,7 +3118,7 @@ async function startConversation(mode, origin = 'assistant') {
       reply: (result, ended) => {
         ++voicePlanVersion;
         byId('assistant-transcript').textContent = result.transcript || '';
-        byId('assistant-answer').textContent = result.answer || '';
+        renderMarkdown(byId('assistant-answer'), result.answer);
         showAssistantNavigation(result);
         if (result.voice_plan) renderVoicePlan(result.voice_plan);
         if (result.audio) {

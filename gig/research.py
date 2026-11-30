@@ -306,13 +306,22 @@ def research_question(library, command):
                for item in result['sources']]
     if not result['matched_sources']:
         return {'answer': 'I could not find a passage that answers the question. Try adding the person’s name or institution, or share another public source.'}
-    library.save_evidence(question, {'answer': result['answer'], 'sources': sources})
-    sections = [result['answer']]
-    for index, source in enumerate(sources):
-        visibility = ' (via public search index)' if source.get('via') else ''
-        sections.append(f"{source['title'] or 'Source'}{visibility}\n{source['url']}")
-        for block in source.get('evidence', [])[:4 if index == 0 else 2]:
+    sources = [source for source in sources if source.get('evidence')]
+    findings = ['## Findings']
+    references = ['## Sources']
+    for index, source in enumerate(sources, 1):
+        title = markdown_literal(source['title'] or f'Source {index}')
+        note = ' (via public search index)' if source.get('via') else ''
+        references.append(f'{index}. [{title}](<{source["url"]}>){note}')
+        for block in source['evidence'][:2]:
             excerpt = re.sub(r'\S+@\S+\.\S+', '[email omitted]', block['text'])
-            sections.append(excerpt[:245] + ('…' if len(excerpt) > 245 else ''))
-    sections.append('Full source passages are saved in Activity.')
-    return {'answer': '\n\n'.join(sections)}
+            excerpt = excerpt[:260] + ('…' if len(excerpt) > 260 else '')
+            findings.append(f'- {markdown_literal(excerpt)} [{index}]')
+    report = '\n'.join(findings) + '\n\n' + '\n'.join(references)
+    library.save_evidence(question, {'answer': result['answer'], 'markdown': report, 'sources': sources})
+    return {'answer': report}
+
+
+def markdown_literal(value):
+    """Treat page excerpts and titles as text inside a report."""
+    return re.sub(r'([\\`*_[\]<>!~|])', r'\\\1', ' '.join(value.split()))

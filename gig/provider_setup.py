@@ -12,7 +12,8 @@ from tempfile import NamedTemporaryFile
 DIRECTORY = Path.home() / '.local/share/hey-gig'
 FILES = {'drive': 'google-drive-token', 'telegram': 'telegram-bot-token',
          'routes': 'google-routes-key', 'openai': 'openai-api-key',
-         'telegram-owner': 'telegram-owner-chat-id', 'nvidia': 'nvidia-api-key'}
+         'telegram-owner': 'telegram-owner-chat-id', 'nvidia': 'nvidia-api-key',
+         'anythingmcp': 'anythingmcp-token'}
 TELEGRAM_PATTERN = r'[0-9]{5,20}:[A-Za-z0-9_-]{20,128}'
 
 

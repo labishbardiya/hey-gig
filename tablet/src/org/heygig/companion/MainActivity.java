@@ -94,6 +94,22 @@ public final class MainActivity extends Activity {
     }
 
     private class CompanionBridge {
+        @JavascriptInterface public void openPublicLink(String address) {
+            if (address == null || address.length() > 2048) return;
+            runOnUiThread(() -> {
+                if (!(backend + "/?companion").equals(view.getUrl())) return;
+                Uri uri = Uri.parse(address);
+                String scheme = uri.getScheme();
+                if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)) ||
+                        uri.getHost() == null || uri.getUserInfo() != null) return;
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+                } catch (ActivityNotFoundException ignored) {
+                    Toast.makeText(MainActivity.this, "No browser can open this link.", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
         @JavascriptInterface public void syncReminders(String address, String reminders) {
             runOnUiThread(() -> {
                 if (backend.equals(address) && (backend + "/?companion").equals(view.getUrl())) {
@@ -360,6 +376,14 @@ public final class MainActivity extends Activity {
                     if (request.isForMainFrame() && (backend + "/?companion").equals(url.toString())) {
                         try {
                             return new WebResourceResponse("text/html", "UTF-8", getAssets().open("companion.html"));
+                        } catch (IOException ignored) {
+                            // Fall back to the server's copy.
+                        }
+                    }
+                    if (!request.isForMainFrame() && "/assets/markdown-it.js".equals(url.getPath())) {
+                        try {
+                            return new WebResourceResponse("text/javascript", "UTF-8",
+                                getAssets().open("markdown-it.min.js"));
                         } catch (IOException ignored) {
                             // Fall back to the server's copy.
                         }
