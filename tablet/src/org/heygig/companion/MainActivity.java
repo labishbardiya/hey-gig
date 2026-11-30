@@ -3,12 +3,15 @@ package org.heygig.companion;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.util.Base64;
 import android.os.Bundle;
+import android.os.Build;
+import android.provider.Settings;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -91,6 +94,44 @@ public final class MainActivity extends Activity {
     }
 
     private class CompanionBridge {
+        @JavascriptInterface public void syncReminders(String address, String reminders) {
+            runOnUiThread(() -> {
+                if (backend.equals(address) && (backend + "/?companion").equals(view.getUrl())) {
+                    ReminderAlarm.sync(MainActivity.this, backend, reminders);
+                }
+            });
+        }
+
+        @JavascriptInterface public boolean canNotifyReminders() {
+            return getSystemService(NotificationManager.class).areNotificationsEnabled();
+        }
+
+        @JavascriptInterface public boolean canScheduleExactReminders() {
+            return ReminderAlarm.exactAllowed(MainActivity.this);
+        }
+
+        @JavascriptInterface public void enableReminderAlerts() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 901);
+                } else {
+                    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                }
+            });
+        }
+
+        @JavascriptInterface public void enableExactReminders() {
+            if (Build.VERSION.SDK_INT < 31) return;
+            runOnUiThread(() -> {
+                if (!ReminderAlarm.exactAllowed(MainActivity.this)) {
+                    startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                        Uri.parse("package:" + getPackageName())));
+                }
+            });
+        }
+
         @JavascriptInterface public void settings() {
             runOnUiThread(() -> showSettings());
         }

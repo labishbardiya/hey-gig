@@ -63,7 +63,7 @@ cat > "$build/res/xml/network_security.xml" <<EOF
 </network-security-config>
 EOF
 "$tools/aapt2" compile --dir "$build/res" -o "$build/resources.zip"
-"${java_bin}javac" --release 8 -classpath "$android" -d "$build/classes" src/org/heygig/companion/MainActivity.java
+"${java_bin}javac" --release 8 -classpath "$android" -d "$build/classes" src/org/heygig/companion/*.java
 "${java_bin}jar" cf "$build/classes.jar" -C "$build/classes" .
 "$tools/d8" --lib "$android" --min-api 29 --output "$build/dex" "$build/classes.jar"
 "$tools/aapt2" link -I "$android" --manifest AndroidManifest.xml -A "$build/assets" -o "$build/base.apk" "$build/resources.zip"

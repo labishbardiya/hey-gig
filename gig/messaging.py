@@ -9,6 +9,8 @@ import stat
 from pathlib import Path
 from urllib.parse import quote
 
+from gig.provider_setup import read_private_value
+
 
 class MessagingError(ValueError):
     """A provider failure, with uncertain delivery distinguished from rejection."""
@@ -35,6 +37,11 @@ def _telegram_token():
 
 def telegram_configured():
     return _telegram_token() is not None
+
+
+def paired_telegram_chat():
+    value = (os.environ.get('GIG_TELEGRAM_OWNER_CHAT_ID') or read_private_value('telegram-owner-chat-id')).strip()
+    return value if re.fullmatch(r'[1-9][0-9]{0,18}', value) else ''
 
 
 def validate_chat_id(chat_id):
@@ -101,7 +108,14 @@ def send_telegram(pdf, filename, chat_id):
     if status == 429:
         raise MessagingError('Telegram rate-limited this request. Check the chat before trying again.')
     if status != 200 or data.get('ok') is not True:
-        raise MessagingError(f'Telegram rejected the PDF (HTTP {status}). Check the bot token and chat access.')
+        reason = str(data.get('description', '')).casefold()
+        if 'chat not found' in reason or 'peer_id_invalid' in reason:
+            raise MessagingError('Telegram could not find that chat. For a private chat, have the recipient start the bot, then use their numeric chat ID.')
+        if status == 401:
+            raise MessagingError('Telegram rejected the bot token. Check the Telegram credential on the backend.')
+        if status == 403:
+            raise MessagingError('The bot cannot send to that chat. Check that it is unblocked and has permission to post.')
+        raise MessagingError(f'Telegram rejected the PDF (HTTP {status}). Check the chat ID and bot permissions.')
     result = data.get('result')
     if not isinstance(result, dict) or type(result.get('message_id')) is not int:
         raise MessagingError('Telegram returned no message ID. Check the chat before retrying.',

@@ -3,11 +3,9 @@ import http.client
 import json
 import logging
 import os
-import re
 import sqlite3
 
-from gig.messaging import MessagingError, _telegram_token, send_telegram
-from gig.provider_setup import read_private_value
+from gig.messaging import MessagingError, _telegram_token, paired_telegram_chat, send_telegram
 
 
 def telegram_request(token, method, payload):
@@ -32,9 +30,8 @@ class TelegramChat:
         self.library = library
         self.reply = reply
         self.deliveries = None
-        owner = os.environ.get('GIG_TELEGRAM_OWNER_CHAT_ID') or read_private_value('telegram-owner-chat-id')
-        self.owner = owner.strip()
-        self.enabled = bool(re.fullmatch(r'[1-9][0-9]{0,18}', self.owner))
+        self.owner = paired_telegram_chat()
+        self.enabled = bool(self.owner)
 
     def mirror_tablet_turn(self, token):
         if os.environ.get('GIG_TELEGRAM_MIRROR_APP') == '0':

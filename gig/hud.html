@@ -713,6 +713,7 @@ SOFTWARE.
           <option value="telegram">Telegram PDF</option>
           <option value="whatsapp">WhatsApp Drive link</option>
         </select></label>
+        <label id="delivery-paired-label" hidden><span><input type="checkbox" id="delivery-paired"> Use my paired Telegram chat</span></label>
         <label id="delivery-recipient-label" hidden><span id="delivery-recipient-name">Recipient</span>
           <input id="delivery-recipient" maxlength="200"></label>
         <p id="delivery-hint"></p>
@@ -755,6 +756,10 @@ SOFTWARE.
       <button id="save-reminder">Schedule</button>
       <button id="cancel-edit" hidden type="button">Cancel edit</button>
     </form>
+    <div class="controls companion-only" id="reminder-device-settings" hidden>
+      <button type="button" id="enable-reminder-alerts" hidden>Enable reminder alerts</button>
+      <button type="button" id="enable-exact-reminders" hidden>Allow on-time reminders</button>
+    </div>
     <ul id="reminders"></ul>
   </section>
   <section data-screen="routines">
@@ -1784,27 +1789,51 @@ function renderCalls(state) {
   }, 'No calls yet.');
 }
 
+let telegramPaired = false;
 function updateDeliveryChannel() {
   const channel = byId('delivery-channel').value;
-  byId('delivery-recipient-label').hidden = channel === 'drive';
-  byId('delivery-recipient').required = channel !== 'drive';
+  const paired = channel === 'telegram' && telegramPaired;
+  const custom = channel !== 'drive' && !(paired && byId('delivery-paired').checked);
+  byId('delivery-paired-label').hidden = !paired;
+  byId('delivery-recipient-label').hidden = !custom;
+  byId('delivery-recipient').required = custom;
   byId('delivery-recipient-name').textContent = channel === 'telegram' ? 'Telegram chat ID or channel' : 'WhatsApp number with country code';
   byId('delivery-hint').textContent = {
     drive: 'Uploads to the configured Drive account with its current access permissions.',
-    telegram: 'Sends the PDF to a chat that has granted the bot access.',
+    telegram: 'For a private chat, use its numeric ID after the recipient starts the bot. Public channels can use @channel.',
     whatsapp: 'Prepares a Drive link in WhatsApp. You review and send it there.',
   }[channel];
 }
-byId('delivery-channel').onchange = updateDeliveryChannel;
+byId('delivery-channel').onchange = byId('delivery-paired').onchange = updateDeliveryChannel;
 byId('delivery-form').addEventListener('reset', () => setTimeout(updateDeliveryChannel, 0));
 updateDeliveryChannel();
 formAction('delivery-form', '/delivery', () => ({
   document: Number(byId('delivery-document').value), channel: byId('delivery-channel').value,
-  recipient: byId('delivery-recipient').value,
+  recipient: byId('delivery-channel').value === 'telegram' && telegramPaired && byId('delivery-paired').checked
+    ? 'paired' : byId('delivery-recipient').value,
 }), () => showScreen('approvals'));
 let documentChoices;
 let previousDeliveries;
+function syncReminderAlerts(reminders) {
+  const bridge = window.HeyGigDevice;
+  if (!bridge?.syncReminders) return;
+  const schedule = reminders.filter(reminder => reminder.state === 'scheduled'
+    || (reminder.state === 'due' && Date.now() - Date.parse(reminder.due) < 300000))
+    .map(({id, title, due}) => ({id: String(id), title, due: Date.parse(due)}));
+  bridge.syncReminders(location.origin, JSON.stringify(schedule));
+  const notifications = !bridge.canNotifyReminders();
+  const exact = !bridge.canScheduleExactReminders();
+  byId('reminder-device-settings').hidden = !(notifications || exact);
+  byId('enable-reminder-alerts').hidden = !notifications;
+  byId('enable-exact-reminders').hidden = !exact;
+}
+byId('enable-reminder-alerts').onclick = () => window.HeyGigDevice.enableReminderAlerts();
+byId('enable-exact-reminders').onclick = () => window.HeyGigDevice.enableExactReminders();
 function renderDeliveries(state) {
+  if (telegramPaired !== Boolean(state.telegram_paired)) {
+    telegramPaired = Boolean(state.telegram_paired);
+    updateDeliveryChannel();
+  }
   const choices = JSON.stringify(state.documents);
   if (choices !== documentChoices) {
     documentChoices = choices;
@@ -1900,6 +1929,7 @@ async function refreshWorkspace() {
       state.deliveries.filter(entry => entry.state === 'pending').length +
       state.approvals.filter(entry => entry.state === 'pending').length
     );
+    syncReminderAlerts(state.reminders);
     renderList('reminders', state.reminders, (row, reminder) => {
       row.textContent = `${reminder.title} · ${new Date(reminder.due).toLocaleString()}`;
       if (reminder.state === 'due') row.append(' · Due');

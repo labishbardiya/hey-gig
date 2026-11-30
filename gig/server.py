@@ -487,7 +487,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             if library and self.path == '/workspace':
                 return self.json_reply({**library.snapshot(), 'privacy': frames.privacy(), 'phone': calls.snapshot(),
                                         'deliveries': deliveries.snapshot(), 'conversation': library.conversation(), 'cloud_voice': bool(gateway and gateway.available()),
-                                        'agent_routines': routine_flows.snapshot() if routine_flows else [], 'supervisor': supervisor_enabled})
+                                        'agent_routines': routine_flows.snapshot() if routine_flows else [], 'supervisor': supervisor_enabled,
+                                        'telegram_paired': bool(telegram and telegram.enabled)})
             if library and self.path == '/assistant/preferences':
                 return self.json_reply(memory.snapshot())
             if voice_jobs and urlsplit(self.path).path == '/voice/events':

@@ -32,6 +32,15 @@ class MessagingTests(unittest.TestCase):
         self.assertTrue(caught.exception.uncertain)
         self.assertEqual(connect.return_value.request.call_count, 1)
 
+    @patch('gig.messaging._telegram_token', return_value='fixture-token')
+    @patch('gig.messaging.http.client.HTTPSConnection')
+    def test_bad_chat_gets_specific_guidance(self, connect, _token):
+        response = MagicMock(status=400)
+        response.read.return_value = json.dumps({'ok': False, 'description': 'Bad Request: chat not found'}).encode()
+        connect.return_value.getresponse.return_value.__enter__.return_value = response
+        with self.assertRaisesRegex(MessagingError, 'numeric chat ID'):
+            send_telegram(b'%PDF-1.5\nfixture', 'Scan.pdf', '@missing_chat')
+
     def test_whatsapp_handoff_preserves_unicode_message(self):
         link = urlsplit(whatsapp_url('+919876543210', 'नमस्ते & hello'))
         self.assertEqual((link.scheme, link.netloc, link.path), ('https', 'wa.me', '/919876543210'))

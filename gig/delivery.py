@@ -6,7 +6,8 @@ from contextlib import nullcontext
 from urllib.parse import urlsplit
 
 from gig.drive import DriveUploadError, drive_configured, upload_pdf
-from gig.messaging import send_telegram, telegram_configured, validate_chat_id, validate_whatsapp_phone, whatsapp_url
+from gig.messaging import (MessagingError, paired_telegram_chat, send_telegram, telegram_configured,
+                           validate_chat_id, validate_whatsapp_phone, whatsapp_url)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS deliveries (
@@ -55,7 +56,12 @@ class Deliveries:
         elif channel == 'telegram':
             if not telegram_configured():
                 raise ValueError('Configure a Telegram bot on the Mac first.')
-            recipient = validate_chat_id(data.get('recipient'))
+            target = data.get('recipient')
+            if target == 'paired':
+                target = paired_telegram_chat()
+                if not target:
+                    raise ValueError('Pair your Telegram chat before selecting this destination.')
+            recipient = validate_chat_id(target)
         elif channel == 'whatsapp':
             recipient = validate_whatsapp_phone(data.get('recipient'))
         else:
@@ -186,7 +192,7 @@ class Deliveries:
                 result = 'Delivery could not be confirmed. Check the provider before creating another draft.'
             else:
                 state = 'failed'
-                result = (str(error) if isinstance(error, DriveUploadError)
+                result = (str(error) if isinstance(error, (DriveUploadError, MessagingError))
                           else 'Delivery failed. Check the provider credentials, destination, and permissions.')
         with self.library.connect() as db:
             db.execute('UPDATE deliveries SET state=?, result=? WHERE id=?', (state, result, row['id']))
