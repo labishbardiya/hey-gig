@@ -278,6 +278,22 @@ llama-server -m ~/.local/share/hey-gig/models/Qwen3-1.7B-Q8_0.gguf \
   --cors-origins localhost --no-cors-credentials
 ```
 
+**YouTube links** work in Ask GIG and the paired Telegram chat. Try
+“Translate the directions in this Chinese video into English” with one
+public HTTPS YouTube URL. Install `yt-dlp` on the inference host. Hey GIG
+reads available captions and uses the local model to return a Markdown
+guide with source timestamps. If captions are unavailable, paste an excerpt
+after `Transcript:` in the same message (up to 4,000 characters including
+the link and request). The guide can omit details, so check it against the
+video before following it. The separate clip uploader accepts a short,
+authorized Mandarin clip and produces English subtitles with local Whisper.
+
+**Memory** in the Workspace sidebar shows recent captures, PDFs, delivery
+records, and conversation references. Select a record to follow its saved
+links. The assistant still uses SQLite and full-text search for retrieval.
+The graph is a read-only view of recorded relationships and does not infer
+new links between identities or topics.
+
 **Tools** supports visual questions about one live USB frame when a local
 vision-capable llama.cpp server listens at port 18768. The tested setup
 uses SmolVLM2‑500M Q8 and its matching multimodal projector. **Read a public
@@ -375,14 +391,16 @@ server IP restriction. Save the key with the Routes command. In the app, use
    the backend waits for a clearer frame. If the model needs more evidence,
    it retries once with up to three distinct frames. It asks for another
    angle when those frames are still insufficient.
-2. Open Scanner. Put all four corners in frame against a contrasting surface.
-   Tap **+** or enable **Auto-capture**. Review the corrected pages, uncheck
-   any page to omit it, and choose **Save searchable PDF**. Ask “What does this
-   PDF say about [distinctive term]?” to see the matching scan and page.
-3. Say “Upload this PDF to Drive.” Review the proposed scan and approve it
-   in Assistant. Wait for **Uploaded to Google Drive**, then ask “Get the Drive link.” To send the
-   PDF, say or type “Send this PDF on Telegram to @channelname” or enter the
-   numeric chat ID. Telegram also requires its own approval.
+2. On Home, frame all four paper corners against a contrasting surface and
+   tap **Capture photo** once per page. In **Library → Create PDF**, select
+   the photos in page order and choose **Extract the paper**. Choose **Keep
+   the full photo** when you want the uncropped image. The saved PDF is
+   searchable, and Ask GIG can look up its text and cite the page.
+3. In Ask GIG, say “Upload PDF 3 to Drive,” using the number from Library.
+   Approve the upload in **Approvals**. When the status shows delivery,
+   ask “Get the Drive link for PDF 3.” Say “Send PDF 3 to me via Telegram”
+   for your paired chat, or name an eligible numeric chat ID or public
+   channel. Approve the Telegram attachment separately.
 4. In Tools, compare a question across the SQLite FTS5 guide and the Python
    sqlite3 documentation. Expand **Source passages** to see what supports
    the answer. In Calls, draft a demo call and approve it. In Maps, enter an

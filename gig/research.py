@@ -324,4 +324,4 @@ def research_question(library, command):
 
 def markdown_literal(value):
     """Treat page excerpts and titles as text inside a report."""
-    return re.sub(r'([\\`*_[\]<>!~|])', r'\\\1', ' '.join(value.split()))
+    return re.sub(r'([\\`*_[\]<>!~|$])', r'\\\1', ' '.join(value.split()))

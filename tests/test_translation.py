@@ -45,6 +45,17 @@ class TranslationTests(unittest.TestCase):
         self.assertEqual(clip['caption_clock'], 'clip')
         self.assertIn('00:00:01.150 --> 00:00:02.980\n&lt;camera&gt; &amp; time', clip['vtt'])
 
+    def test_uploaded_chinese_clip_uses_multilingual_model_and_translates_to_english(self):
+        segments = [{'start_ms': 0, 'end_ms': 2000, 'text': '蒸十分钟。'}]
+        with patch('gig.translation._decode_video_audio', return_value=b'test'), \
+                patch('gig.translation.multilingual_model', return_value='multilingual-model'), \
+                patch('gig.translation.timed_transcript', return_value=(2000, segments)) as transcript, \
+                patch('gig.translation.translate_text', return_value='Steam for ten minutes.') as translate:
+            clip = translate_video_clip(b'fixture', lambda: True, input_language='zh')
+        transcript.assert_called_once_with(b'test', 'multilingual-model', 'zh')
+        translate.assert_called_once_with('蒸十分钟。', 'Chinese', 'English')
+        self.assertEqual(clip['translation'], 'Steam for ten minutes.')
+
     def test_video_privacy_change_discards_in_flight_translation(self):
         segments = [{'start_ms': 0, 'end_ms': 1000, 'text': 'Good morning.'}]
         allowed = iter([True, True, True, False])

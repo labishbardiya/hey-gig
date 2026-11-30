@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import patch
 
-from gig.markdown_output import is_markdown, spoken_markdown
+from gig.markdown_output import is_markdown, spoken_markdown, telegram_rich_html
 from gig.research import markdown_literal
 from gig.telegram_chat import TelegramRequestError, send_assistant_reply
 
@@ -36,3 +36,35 @@ class MarkdownOutputTests(unittest.TestCase):
             send_assistant_reply('fixture', '123', '## Report\n\nTest.')
         self.assertEqual([call.args[1] for call in send.call_args_list],
                          ['sendRichMessage', 'sendMessage'])
+
+    def test_rich_math_chemistry_and_literal_examples(self):
+        sample = (
+            r'Inline $\mathrm{H}_{2}\mathrm{O}$ and \(a < b\)' '\n'
+            '$$\n' r'\frac{1}{2}' '\n$$\n\n'
+            r'Prices $5 and $10 and the example `$x$` are literal.' '\n\n'
+            + markdown_literal('Untrusted $<script>$ text')
+        )
+        html = telegram_rich_html(sample)
+        self.assertTrue(is_markdown(r'$\mathrm{CO}_{2}$'))
+        self.assertIn(r'<tg-math>\mathrm{H}_{2}\mathrm{O}</tg-math>', html)
+        self.assertIn('<tg-math>a &lt; b</tg-math>', html)
+        self.assertIn(r'<tg-math-block>\frac{1}{2}</tg-math-block>', html)
+        self.assertIn('Prices $5 and $10 and the example <code>$x$</code>', html)
+        self.assertIn('Untrusted $&lt;script&gt;$ text', html)
+        self.assertEqual(html.count('<tg-math>'), 2)
+
+    def test_long_reply_is_not_truncated_on_legacy_telegram(self):
+        first = '## Report' + ('\n\n' + 'One paragraph with emoji 🧪. ' * 76) * 6
+        text = first + '\n\nFinal source and conclusion.'
+
+        def send(token, method, payload):
+            if method == 'sendRichMessage':
+                raise TelegramRequestError(method, 404)
+            self.assertLessEqual(len(payload['text'].encode('utf-16-le')) // 2, 4000)
+            return {'message_id': 1}
+
+        with patch('gig.telegram_chat.telegram_request', side_effect=send) as request:
+            send_assistant_reply('fixture', '123', text)
+        rich = request.call_args_list[0].args[2]['rich_message']['html']
+        self.assertIn('Final source and conclusion.', rich)
+        self.assertEqual(''.join(call.args[2]['text'] for call in request.call_args_list[1:]), text)

@@ -64,7 +64,11 @@ def document_command(library, deliveries, command, *, active_document=None, tele
             return {**result, 'answer': answer, 'drive_link': link, 'focused_document': document}
         if action == 'link':
             return {**result, 'answer': f'Scan {document} has no completed Drive upload yet.'}
-    recipient = (match[2] or '').strip() if action == 'telegram' else ''
+    recipient = ''
+    if action == 'telegram':
+        recipient = (match[2] or '').strip()
+        if recipient.casefold() in {'', 'me', 'myself', 'paired', 'my paired chat'}:
+            recipient = telegram_owner or 'paired'
     try:
         draft_id = deliveries.draft({'channel': 'drive' if action == 'upload' else 'telegram',
                                      'document': document, 'recipient': recipient},

@@ -5,11 +5,33 @@ from pathlib import Path
 from unittest.mock import patch
 
 from gig.delivery import Deliveries
+from gig.document_commands import document_command
 from gig.library import Library
 from gig.messaging import MessagingError
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_telegram_pdf_command_uses_paired_recipient_and_keeps_approval(self):
+        with tempfile.TemporaryDirectory() as folder, \
+                patch('gig.delivery.telegram_configured', return_value=True), \
+                patch('gig.delivery.paired_telegram_chat', return_value='12345'), \
+                patch('gig.delivery.send_telegram', return_value='42') as send:
+            library = Library(Path(folder) / 'db.sqlite3')
+            pdf = b'%PDF-selected'
+            chosen = library.add_document(pdf, 1)
+            library.add_document(b'%PDF-unrelated', 1)
+            deliveries = Deliveries(library)
+            result = document_command(library, deliveries, 'Send that PDF to me via Telegram',
+                                      active_document=chosen)
+            self.assertEqual(result['focused_document'], chosen)
+            drafts = deliveries.snapshot()
+            self.assertEqual((drafts[0]['recipient'], drafts[0]['state']), ('12345', 'pending'))
+            deliveries.step()
+            send.assert_not_called()
+            deliveries.decide({'id': result['delivery'], 'decision': 'approve'})
+            deliveries.step()
+            send.assert_called_once_with(pdf, f'hey-gig-{chosen}.pdf', '12345')
+
     def test_delivery_requires_approval_and_whatsapp_only_creates_handoff(self):
         with tempfile.TemporaryDirectory() as folder, \
                 patch('gig.delivery.drive_configured', return_value=True), \

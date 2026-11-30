@@ -380,10 +380,11 @@ public final class MainActivity extends Activity {
                             // Fall back to the server's copy.
                         }
                     }
-                    if (!request.isForMainFrame() && "/assets/markdown-it.js".equals(url.getPath())) {
+                    String script = bundledScript(url.getPath());
+                    if (!request.isForMainFrame() && script != null) {
                         try {
                             return new WebResourceResponse("text/javascript", "UTF-8",
-                                getAssets().open("markdown-it.min.js"));
+                                getAssets().open(script));
                         } catch (IOException ignored) {
                             // Fall back to the server's copy.
                         }
@@ -391,6 +392,17 @@ public final class MainActivity extends Activity {
                     if (!request.isForMainFrame()) return null;
                 }
                 return new WebResourceResponse("text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+            }
+
+            private String bundledScript(String path) {
+                if (path == null) return null;
+                switch (path) {
+                    case "/assets/markdown-it.js": return "markdown-it.min.js";
+                    case "/assets/katex.js": return "katex.min.js";
+                    case "/assets/mhchem.js": return "mhchem.min.js";
+                    case "/assets/math-markdown.js": return "math_markdown.js";
+                    default: return null;
+                }
             }
 
             @Override

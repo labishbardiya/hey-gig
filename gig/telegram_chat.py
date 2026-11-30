@@ -7,6 +7,7 @@ import sqlite3
 
 from gig.markdown_output import is_markdown, telegram_rich_html
 from gig.messaging import MessagingError, _telegram_token, paired_telegram_chat, send_telegram
+from gig.video_links import is_video_transcript
 
 
 class TelegramRequestError(OSError):
@@ -32,21 +33,48 @@ def telegram_request(token, method, payload):
         connection.close()
 
 
+def _message_parts(text, limit):
+    # Split before Telegram's limit and leave the paragraph/newline at the end
+    # of the preceding segment. Count astral characters as two UTF-16 units.
+    while text:
+        size = 0
+        for end, character in enumerate(text):
+            size += 1 if ord(character) <= 0xffff else 2
+            if size > limit:
+                break
+        else:
+            yield text
+            return
+        for separator in ('\n\n', '\n', ' '):
+            split = text.rfind(separator, end // 2, end)
+            if split >= 0:
+                end = split + len(separator)
+                break
+        yield text[:end]
+        text = text[end:]
+
+
 def send_assistant_reply(token, chat_id, text):
-    if is_markdown(text):
-        try:
-            content = telegram_rich_html(text[:8000])
-        except ImportError:
-            content = ''
-        if content:
+    result = None
+    for section in _message_parts(text, 24000):
+        if is_markdown(section):
             try:
-                return telegram_request(token, 'sendRichMessage', {
-                    'chat_id': chat_id, 'rich_message': {'html': content},
-                })
-            except TelegramRequestError as error:
-                if error.status not in (400, 404):
-                    raise
-    return telegram_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text[:4000]})
+                content = telegram_rich_html(section)
+            except ImportError:
+                content = ''
+            if content:
+                try:
+                    result = telegram_request(token, 'sendRichMessage', {
+                        'chat_id': chat_id, 'rich_message': {'html': content},
+                    })
+                    continue
+                except TelegramRequestError as error:
+                    if error.status not in (400, 404):
+                        raise
+        for part in _message_parts(section, 4000):
+            if part.strip():
+                result = telegram_request(token, 'sendMessage', {'chat_id': chat_id, 'text': part})
+    return result
 
 
 class TelegramChat:
@@ -79,7 +107,8 @@ class TelegramChat:
             send_assistant_reply(token, self.owner, message)
         else:
             message = f"Hey GIG app\nYou: {turn['prompt']}\nGIG: {turn['answer']}"
-            telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': message[:4000]})
+            for part in _message_parts(message, 4000):
+                telegram_request(token, 'sendMessage', {'chat_id': self.owner, 'text': part})
         with self.library.connect() as db:
             db.execute('UPDATE settings SET value=? WHERE name=? AND CAST(value AS INTEGER) < ?',
                        (str(turn['id']), setting, turn['id']))
@@ -132,8 +161,8 @@ class TelegramChat:
             return
         if text in ('/start', '/help'):
             answer = 'Send a question or command. This chat shares its conversation with Ask GIG.'
-        elif len(text) > 400:
-            answer = 'Send a question of 400 characters or fewer.'
+        elif len(text) > 4000 or (len(text) > 400 and not is_video_transcript(text)):
+            answer = 'Use at most 400 characters, or include a YouTube link and Transcript: for longer caption text.'
         else:
             try:
                 result = self.reply(text, 'telegram')

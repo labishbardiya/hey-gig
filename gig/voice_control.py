@@ -26,7 +26,10 @@ def voice_proposal(jobs, conversation, command, active_document=None):
     upload = UPLOAD.fullmatch(command)
     correction = CORRECTION.fullmatch(command)
     if upload:
-        document = int(upload[1]) if upload[1] else active_document if re.search(r'\b(?:this|it)\b', command, re.I) else None
+        refers_to_active = re.search(r'\b(?:this|it)\b', command, re.I)
+        if refers_to_active and active_document is None:
+            return {'answer': 'Which PDF do you mean? Tell me its number or ask for the latest PDF.'}
+        document = int(upload[1]) if upload[1] else active_document if refers_to_active else None
         plan = jobs.propose(conversation, document)
     elif correction:
         word = correction[1].casefold()

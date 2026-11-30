@@ -121,7 +121,7 @@ def _vtt_time(milliseconds):
 
 
 def translate_video_clip(upload, still_allowed, *, input_language='hi', style='hindi'):
-    source, target = _language_pair(input_language, style)
+    source, target = ('Chinese', 'English') if input_language == 'zh' else _language_pair(input_language, style)
     _ensure_allowed(still_allowed)
     audio = _decode_video_audio(upload)
     _ensure_allowed(still_allowed)
@@ -147,11 +147,14 @@ def translate_video_clip(upload, still_allowed, *, input_language='hi', style='h
             'translation': ' '.join(cue['text'] for cue in captions)}
 
 
-def local_reply(messages, *, limit=160, timeout=40):
-    connection = http.client.HTTPConnection('127.0.0.1', 18767, timeout=timeout)
+def local_reply(messages, *, limit=160, timeout=40, response_format=None, port=18767):
+    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=timeout)
+    payload = {'messages': messages, 'temperature': 0, 'max_tokens': limit}
+    if response_format is not None:
+        payload['response_format'] = response_format
     try:
         connection.request('POST', '/v1/chat/completions',
-                           body=json.dumps({'messages': messages, 'temperature': 0, 'max_tokens': limit}),
+                           body=json.dumps(payload),
                            headers={'Content-Type': 'application/json'})
         with connection.getresponse() as response:
             if response.status != 200:

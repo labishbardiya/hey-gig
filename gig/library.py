@@ -240,7 +240,7 @@ class Library:
     def add_turn(self, source, prompt, answer, action=None):
         with self.connect() as db:
             turn_id = db.execute('INSERT INTO conversation (source,prompt,answer) VALUES (?,?,?)',
-                                 (source, prompt, answer[:8000])).lastrowid
+                                 (source, prompt, answer[:24000])).lastrowid
             if action:
                 db.execute('INSERT INTO conversation_action VALUES (?,?)', (turn_id, json.dumps(action)))
 
