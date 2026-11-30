@@ -5,7 +5,7 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from gig.research import _download, _evidence, _resolve, compare_sources, research_question
+from gig.research import _download, _evidence, _extract, _resolve, compare_sources, research_question
 
 
 class ResearchEgressTests(unittest.TestCase):
@@ -41,6 +41,25 @@ class ResearchEgressTests(unittest.TestCase):
             self.assertIn('via public search index', result['answer'])
             entry = library.snapshot()['activity'][0]
             self.assertEqual(library.research_for_activity(entry['id'])['sources'][0]['url'], url)
+
+    def test_browser_verification_is_not_research_evidence(self):
+        page = {'title': 'Checking your browser - reCAPTCHA', 'text': 'Please verify your browser.'}
+        with patch('gig.research.subprocess.run', return_value=subprocess.CompletedProcess(
+                [], 0, json.dumps(page).encode())):
+            with self.assertRaisesRegex(ValueError, 'requires browser verification'):
+                _extract(b'<html></html>')
+
+    def test_assistant_does_not_save_sources_without_matching_passages(self):
+        from unittest.mock import Mock
+
+        library = Mock()
+        with patch('gig.research.compare_sources', return_value={
+                'sources': [{'url': 'https://example.org', 'title': 'Public page', 'evidence': []}],
+                'matched_sources': 0,
+        }):
+            result = research_question(library, 'Research https://example.org')
+        self.assertIn('could not find a passage', result['answer'])
+        library.save_evidence.assert_not_called()
 
     def test_sources_run_concurrently_and_keep_success_in_input_order(self):
         first = 'https://example.org/first'

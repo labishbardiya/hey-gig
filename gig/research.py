@@ -117,6 +117,14 @@ def _download(url):
     raise ValueError('The page redirects too many times.')
 
 
+def is_browser_challenge(title):
+    return bool(re.match(
+        r'^(?:checking your browser|verifying (?:your browser|you are human)|just a moment|'
+        r'attention required!.*cloudflare|security verification|recaptcha\b)',
+        title.strip(), re.IGNORECASE,
+    ))
+
+
 def _extract(html):
     runtime = Path(os.environ.get('GOD_SCRAPE_RUNTIME',
                                   '~/.local/share/god-scrape/venv')).expanduser()
@@ -128,6 +136,8 @@ def _extract(html):
         result = json.loads(extracted.stdout)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError('Page extraction failed. Check the Mac god-scrape installation.') from exc
+    if is_browser_challenge(result['title']):
+        raise ValueError('This website requires browser verification. Share a readable public source or search for an alternative.')
     lines = list(dict.fromkeys(' '.join(line.split()) for line in result['text'].splitlines() if line.strip()))
     if not lines:
         raise ValueError('No readable text was found on this page.')
@@ -222,6 +232,8 @@ def compare_sources(urls, question='', *, indexed=None):
                 if not indexed or url not in indexed:
                     continue
                 title, text = indexed[url]
+                if is_browser_challenge(title):
+                    continue
                 try:
                     resolved, _ = _resolve(url)
                 except ValueError:
@@ -292,6 +304,8 @@ def research_question(library, command):
         return {'answer': str(error)}
     sources = [{key: item[key] for key in ('url', 'title', 'excerpt', 'evidence', 'via') if key in item}
                for item in result['sources']]
+    if not result['matched_sources']:
+        return {'answer': 'I could not find a passage that answers the question. Try adding the person’s name or institution, or share another public source.'}
     library.save_evidence(question, {'answer': result['answer'], 'sources': sources})
     sections = [result['answer']]
     for index, source in enumerate(sources):

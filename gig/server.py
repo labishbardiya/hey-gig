@@ -24,7 +24,7 @@ from gig.library import Library
 from gig.dialogue import advance
 from gig.translation import local_reply, translate_text, translate_turn, translate_video_clip
 from gig.vision import FrameHistory, VisionPrivacyChanged, VisionUnavailable, answer_live, is_camera_question, pick_live_frame
-from gig.research import compare_sources, read_public_source, research_question
+from gig.research import compare_sources, is_browser_challenge, read_public_source, research_question
 from gig.scan import extract_lines, inspect_page, read_qr
 from gig.ocr import MAX_PAGES, searchable_document, searchable_pdf
 from gig.personal_memory import PersonalMemory
@@ -393,7 +393,12 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 return self.json_reply(library.conversation())
             activity_match = re.fullmatch(r'/activity/([1-9][0-9]{0,17})', self.path)
             if library and activity_match:
-                return self.json_reply(library.research_for_activity(int(activity_match[1])))
+                detail = library.research_for_activity(int(activity_match[1]))
+                sources = detail.get('sources', [])
+                readable = [source for source in sources if not is_browser_challenge(source.get('title') or '')]
+                if len(readable) != len(sources):
+                    detail.update(sources=readable, blocked_sources=True)
+                return self.json_reply(detail)
             if library and self.path == '/workspace':
                 return self.json_reply({**library.snapshot(), 'privacy': frames.privacy(), 'phone': calls.snapshot(),
                                         'deliveries': deliveries.snapshot(), 'conversation': library.conversation(), 'cloud_voice': bool(gateway and gateway.available())})
@@ -816,7 +821,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                     if 'urls' not in data:
                         return self.json_reply(read_public_source(data.get('url'), question))
                     result = compare_sources(data['urls'], question)
-                    if library:
+                    if library and (result['matched_sources'] or not question.strip()):
                         evidence = {'answer': result['answer'], 'sources': [
                             {key: source[key] for key in ('url', 'title', 'excerpt', 'evidence') if key in source}
                             for source in result['sources']

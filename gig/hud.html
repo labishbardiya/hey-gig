@@ -205,6 +205,12 @@ body.companion header {
   justify-content: flex-end; position: sticky; top: 0; z-index: 3; background: var(--sky);
 }
 body.companion #open-connection { order: 2; }
+body.companion :is(header, .screen-title) .tool-icon {
+  display: inline-grid; place-items: center; flex: 0 0 44px;
+  inline-size: 44px; block-size: 44px; min-block-size: 44px; padding: 0; border-radius: 12px;
+}
+body.companion :is(header, .screen-title) .tool-icon svg { width: 22px; height: 22px; }
+.screen-title { display: flex; align-items: center; gap: 12px; }
 body.companion :is(.companion-nav, #connection-drawer) :focus-visible { outline-color: var(--app-focus); }
 body.companion header .desktop-brand { display: none; }
 body.companion main { margin-bottom: 40px; }
@@ -356,11 +362,15 @@ body.companion #connection-drawer:not([open]) { display: none; }
 #connection-feedback:empty { display: none; }
 #activity-detail { width: min(560px, calc(100% - 32px)); border-radius: 20px; }
 #activity-detail h2 { overflow-wrap: anywhere; }
+#activity-source-status:empty { display: none; }
 #activity li { padding: 0; }
 body .workspace #activity button.activity-row { display: flex; align-items: center; width: 100%; text-align: start; gap: 12px; padding: 12px; }
 .activity-row svg { width: 20px; height: 20px; color: var(--accent); flex: none; fill: none; }
-.automation-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 152px)); gap: 12px; }
-body.companion .square-tool { display: grid; place-content: center; justify-items: center; gap: 12px; aspect-ratio: 1; }
+body.companion .automation-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+body.companion .square-tool {
+  display: grid; place-content: center; justify-items: center; gap: 10px;
+  min-height: clamp(104px, 18vw, 144px); padding: 16px 8px; border-radius: 16px;
+}
 .square-tool svg { color: var(--accent); width: 30px; height: 30px; }
 .conversation-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .conversation-heading h2 { margin: 0; }
@@ -381,7 +391,7 @@ body.companion form.agent-manual[data-agent-requested] { display: grid; }
 .shared-thread p { margin: 4px 0; white-space: pre-wrap; }
 .shared-thread small { color: var(--muted); }
 @media (max-width: 420px) {
-  body.companion header { gap: 4px; }
+  body.companion header, body.companion .privacy-controls { gap: 6px; }
   body.companion .ask-field input { font-size: 16px; padding-inline: 8px; }
   body.companion .ask-field button, body.companion .ask-field #home-voice { padding-inline: 8px; }
   body.companion .ask-field #home-voice { gap: 4px; }
@@ -416,6 +426,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 -->
 <svg class="icon-definitions" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="icon-back" viewBox="0 0 24 24">
+    <path d="M15 6C15 6 9.00001 10.4189 9 12C8.99999 13.5812 15 18 15 18" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
+  </symbol>
   <symbol id="nav-arrow-forward" viewBox="0 0 24 24">
     <path d="M12 5.5V19" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
     <path d="M18 11C18 11 13.5811 5.00001 12 5C10.4188 4.99999 6 11 6 11" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/>
@@ -565,7 +578,16 @@ SOFTWARE.
 </header>
 <p id="app-notice" popover="manual" hidden aria-hidden="true"></p>
 <p id="app-announcement" class="visually-hidden" role="status"></p>
-<div class="intro"><button class="companion-only home-back" data-go="home" hidden type="button">Back to Home</button><h1 tabindex="-1">Document scanner</h1><p id="intro-copy">Capture pages and export one searchable PDF.</p><p id="connection-status" role="status">Disconnected</p></div>
+<div class="intro">
+  <div class="screen-title">
+    <button class="companion-only home-back tool-icon" id="automation-back" aria-label="Back to Automations" title="Back to Automations" hidden type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-back"/></svg>
+    </button>
+    <h1 tabindex="-1">Document scanner</h1>
+  </div>
+  <p id="intro-copy">Capture pages and export one searchable PDF.</p>
+  <p id="connection-status" role="status">Disconnected</p>
+</div>
 <section class="companion-only" data-screen="home" hidden aria-label="Home">
   <form class="ask-field" id="home-ask" role="search">
     <label class="visually-hidden" for="home-question">Ask GIG</label>
@@ -712,17 +734,16 @@ SOFTWARE.
         <form method="dialog"><button>Close</button></form></div>
       <p id="activity-date"></p>
       <h3 id="activity-sources-title" hidden>Sources</h3>
+      <p id="activity-source-status"></p>
       <ul id="activity-sources"></ul>
     </dialog>
   </section>
 </div>
-<div class="workspace organize">
-  <section class="companion-only" data-screen="automations" hidden aria-label="Automation categories">
-    <div class="automation-tiles">
+<section class="companion-only automation-tiles" data-screen="automations" hidden aria-label="Automation categories">
       <button class="square-tool" type="button" data-go="reminders"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-activity"/></svg>Reminders</button>
       <button class="square-tool" type="button" data-go="routines"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-routines"/></svg>Routines</button>
-    </div>
-  </section>
+</section>
+<div class="workspace organize">
   <section data-screen="reminders">
 
     <div class="create-row"><h2>Schedule</h2>
@@ -1028,12 +1049,7 @@ function showScreen(view, scroll = true) {
   heading.textContent = companion ? (titles[view] || selected?.textContent) : selected?.textContent;
   document.body.dataset.screenCurrent = view;
   if (view !== 'home' && companion) pauseNavigationTracking('Live guidance paused. Start again on Home.');
-  const back = document.querySelector('.home-back');
-  back.hidden = !companion || !['routines', 'reminders'].includes(view);
-  if (!back.hidden) {
-    back.textContent = 'Back to Automations';
-    back.onclick = () => showScreen('automations');
-  }
+  byId('automation-back').hidden = !companion || !['routines', 'reminders'].includes(view);
   byId('connection-status').hidden = companion;
   for (const button of document.querySelectorAll('[data-tab]')) {
     if (button.dataset.tab === tab) button.setAttribute('aria-current', view === tab ? 'page' : 'location');
@@ -1071,6 +1087,11 @@ for (const button of document.querySelectorAll('[data-go]')) {
     showScreen(button.dataset.go);
   };
 }
+byId('automation-back').onclick = () => {
+  const previous = document.body.dataset.screenCurrent;
+  showScreen('automations');
+  document.querySelector(`.automation-tiles [data-go="${previous}"]`)?.focus({ preventScroll: true });
+};
 showScreen(companion ? 'home' : 'scanner', false);
 if (window.HeyGigDevice?.settings) {
   byId('backend-settings').hidden = false;
@@ -1638,6 +1659,7 @@ async function showActivityDetail(entry, type) {
   byId('activity-date').textContent = new Date(entry.created.replace(' ', 'T') + 'Z').toLocaleString();
   byId('activity-sources-title').hidden = true;
   sources.replaceChildren();
+  byId('activity-source-status').textContent = '';
   dialog.showModal();
   dialog.addEventListener('close', () => {
     if (trigger?.isConnected) trigger.focus();
@@ -1647,8 +1669,17 @@ async function showActivityDetail(entry, type) {
   try {
     const detail = await (await workspaceRequest('/activity/' + entry.id)).json();
     if (!dialog.open || dialog.dataset.entry !== String(entry.id)) return;
+    const entries = detail.sources || [];
+    if (detail.blocked_sources) {
+      byId('activity-source-status').textContent =
+        'A website required browser verification, so GIG could not read that page.';
+      if (!entries.length) {
+        byId('activity-title').textContent = entry.message.replace(/^Research saved:/, 'Research blocked:');
+        return;
+      }
+    }
     byId('activity-sources-title').hidden = false;
-    sourceRows(sources, detail.sources || []);
+    sourceRows(sources, entries);
   } catch (error) {
     if (dialog.open && dialog.dataset.entry === String(entry.id)) sources.textContent = error.message;
   }
