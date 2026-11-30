@@ -30,6 +30,18 @@ def endpoint(value):
     return None
 
 
+SPOTIFY_TOOL = 'spotify_start_playback'
+SPOTIFY_SETUP = 'https://anythingmcp.com/guides/spotify-to-mcp'
+
+
+def spotify_uri(media):
+    value = media.strip()
+    match = re.fullmatch(r'(?:spotify:playlist:|https://open\.spotify\.com/playlist/)([A-Za-z0-9]{22})(?:\?[^\s]*)?', value)
+    if not match:
+        raise ValueError('Provide a Spotify playlist link or URI.')
+    return 'spotify:playlist:' + match[1]
+
+
 class ConnectorGateway:
     def __init__(self):
         self._snapshot = None
@@ -120,6 +132,44 @@ class ConnectorGateway:
             return False
         tool = self._tools.get(tool_name)
         return tool is not None and self._accepts_inputs(tool.inputSchema, arguments)
+
+    def spotify_status(self):
+        url, key, _ = self.configuration()
+        if not url or not key or os.environ.get('GIG_SPOTIFY_PLAYBACK') != '1':
+            return 'needs_setup', 'Connect Spotify in the gateway and enable Spotify playback on the backend.'
+        try:
+            if asyncio.run(self._spotify(url, key)):
+                return 'ready', ''
+        except Exception:
+            pass
+        return 'unavailable', 'The gateway did not confirm access to Spotify playback.'
+
+    async def _spotify(self, url, key, arguments=None):
+        async def request():
+            async with self._client(url, key) as client:
+                tools = await client.list_tools(max_pages=5)
+                tool = next((item for item in tools if item.name == SPOTIFY_TOOL), None)
+                if tool is None:
+                    return False
+                if arguments is None:
+                    return True
+                if not self._accepts_inputs(tool.inputSchema, arguments):
+                    raise ValueError('The Spotify connector does not accept this playlist input.')
+                result = await client.call_tool(SPOTIFY_TOOL, arguments)
+                return not result.is_error
+        return await asyncio.wait_for(request(), timeout=_TIMEOUT)
+
+    def play_spotify(self, media):
+        arguments = {'context_uri': spotify_uri(media)}
+        url, key, _ = self.configuration()
+        if not url or not key or os.environ.get('GIG_SPOTIFY_PLAYBACK') != '1':
+            raise ValueError('Connect Spotify first.')
+        try:
+            succeeded = asyncio.run(self._spotify(url, key, arguments))
+        except Exception as error:
+            raise ValueError('Spotify did not confirm playback. Check your player before retrying.') from error
+        if not succeeded:
+            raise ValueError('Spotify rejected playback. Check Premium access and open Spotify on your player.')
 
     def run(self, tool_name, arguments):
         """Recheck the allowlist and the remote schema in the execution session."""

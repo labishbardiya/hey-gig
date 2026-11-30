@@ -5,7 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.request import Request, urlopen
 
 from gig.library import Library
@@ -79,19 +79,19 @@ class SupervisorTests(unittest.TestCase):
     def test_music_draft_resumes_from_checkpoint_after_reopening_backend(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         path = Path(directory) / 'test.db'
-        flows = RoutineFlows(Library(path), lambda: None)
-        steps = [{'kind': 'music', 'media': 'Quiet Focus'}]
-        with patch('gig.routine_flows.music_config', return_value=None):
-            prepared = flows.command('prepare', 'Study', steps)
-            self.assertEqual(prepared['routine_draft']['state'], 'waiting')
-            self.assertEqual(flows.command('resume', 'Study', None)['routine_draft']['state'], 'waiting')
+        gateway = Mock()
+        gateway.spotify_status.return_value = ('needs_setup', '')
+        flows = RoutineFlows(Library(path), lambda: None, gateway)
+        uri = 'spotify:playlist:0123456789abcdefghijkl'
+        prepared = flows.command('prepare', 'Study', [{'kind': 'music', 'media': uri}])
+        self.assertEqual(prepared['routine_draft']['state'], 'waiting')
+        self.assertEqual(flows.command('resume', 'Study', None)['routine_draft']['state'], 'waiting')
 
-        with patch('gig.routine_flows.music_config', return_value=True), \
-                patch('gig.routine_flows.play_music') as play:
-            reopened = RoutineFlows(Library(path), lambda: None)
-            resumed = reopened.command('resume', 'Study', None)
-            self.assertEqual(resumed['routine_draft']['state'], 'ready')
-            play.assert_not_called()
-            answer = reopened.command('run', 'Study', None)['answer']
-            self.assertIn('sent playback request', answer)
-            play.assert_called_once_with('Quiet Focus')
+        gateway.spotify_status.return_value = ('ready', '')
+        reopened = RoutineFlows(Library(path), lambda: None, gateway)
+        resumed = reopened.command('resume', 'Study', None)
+        self.assertEqual(resumed['routine_draft']['state'], 'ready')
+        gateway.play_spotify.assert_not_called()
+        answer = reopened.command('run', 'Study', None)['answer']
+        self.assertIn('sent playback request', answer)
+        gateway.play_spotify.assert_called_once_with(uri)

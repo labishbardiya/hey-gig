@@ -508,7 +508,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                     detail.pop('markdown', None)
                 return self.json_reply(detail)
             if library and self.path == '/connectors':
-                return self.json_reply({'connectors': routine_planner.connectors()})
+                return self.json_reply({'connectors': routine_planner.connectors(catalog=True),
+                                        'plan_dependencies': [connector_gateway.status()]})
             if library and self.path == '/workspace':
                 recipients, messages = contacts.snapshot()
                 return self.json_reply({**library.snapshot(), 'privacy': frames.privacy(), 'phone': calls.snapshot(),

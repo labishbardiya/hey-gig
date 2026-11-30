@@ -2,15 +2,14 @@
 from contextlib import closing
 import http.client
 import json
-import os
 import re
 import sqlite3
 import threading
 from typing import TypedDict
-from urllib.parse import urlsplit
 from uuid import uuid4
 
-MUSIC_SETUP = 'https://www.home-assistant.io/integrations/music_assistant/'
+from gig.connector_gateway import SPOTIFY_SETUP as MUSIC_SETUP
+
 SCREENS = {'library', 'reminders', 'maps', 'scanner', 'translation', 'activity'}
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agent_routines (
@@ -22,60 +21,6 @@ CREATE TABLE IF NOT EXISTS agent_routines (
 
 class RoutineState(TypedDict):
     waiting: bool
-
-
-def music_config():
-    try:
-        target = urlsplit(os.environ.get('GIG_MUSIC_URL', ''))
-        port = target.port
-    except ValueError:
-        return None
-    token = os.environ.get('GIG_MUSIC_TOKEN')
-    player = os.environ.get('GIG_MUSIC_PLAYER')
-    if (target.scheme in ('http', 'https') and target.hostname and not target.username
-            and not target.password and not target.path.strip('/') and not target.query and not target.fragment
-            and (port is None or port > 0) and token and player and re.fullmatch(r'media_player\.[a-z0-9_]+', player)):
-        return target, token, player
-    return None
-
-
-def music_connector_status():
-    config = music_config()
-    if not config:
-        return 'needs_setup', 'Set a Home Assistant address, token, and player on the backend.'
-    target, token, player = config
-    client_type = http.client.HTTPSConnection if target.scheme == 'https' else http.client.HTTPConnection
-    connection = client_type(target.hostname, target.port, timeout=3)
-    try:
-        connection.request('GET', '/api/states/' + player, headers={'Authorization': 'Bearer ' + token})
-        with connection.getresponse() as response:
-            if response.status == 200:
-                detail = json.loads(response.read(64_000))
-                if isinstance(detail, dict) and detail.get('state') not in {'unknown', 'unavailable', None}:
-                    return 'ready', ''
-    except (OSError, ValueError, http.client.HTTPException):
-        pass
-    finally:
-        connection.close()
-    return 'unavailable', 'Home Assistant did not confirm access to the configured player.'
-
-
-def play_music(media):
-    config = music_config()
-    if not config:
-        raise ValueError('Connect Music Assistant before running this routine.')
-    target, token, player = config
-    client_type = http.client.HTTPSConnection if target.scheme == 'https' else http.client.HTTPConnection
-    connection = client_type(target.hostname, target.port, timeout=8)
-    try:
-        connection.request('POST', '/api/services/music_assistant/play_media',
-                           json.dumps({'entity_id': player, 'media_id': media, 'media_type': 'playlist'}),
-                           {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
-        with connection.getresponse() as response:
-            if not 200 <= response.status < 300:
-                raise ValueError(f'Music Assistant rejected the playback request (HTTP {response.status}).')
-    finally:
-        connection.close()
 
 
 class RoutineFlows:
@@ -112,7 +57,7 @@ class RoutineFlows:
             raise ValueError('Choose one tablet screen per routine.')
 
     def missing(self, steps, *, refresh=False):
-        if any(step['kind'] == 'music' for step in steps) and not music_config():
+        if any(step['kind'] == 'music' for step in steps) and (not self.connector_gateway or self.connector_gateway.spotify_status()[0] != 'ready'):
             return True
         if any(step['kind'] == 'anythingmcp' for step in steps):
             if not self.connector_gateway or not self.connector_gateway.status(refresh=refresh)['ready']:
@@ -128,7 +73,7 @@ class RoutineFlows:
 
         def connector_gate(state):
             if state['waiting']:
-                interrupt({'connector': 'music_assistant', 'setup_url': MUSIC_SETUP})
+                interrupt({'connector': 'spotify', 'setup_url': MUSIC_SETUP})
             return {'waiting': False}
 
         with closing(sqlite3.connect(self.library.path, check_same_thread=False)) as conn:
@@ -161,7 +106,7 @@ class RoutineFlows:
                 self.checkpoint(identifier, waiting)
                 db.execute('INSERT INTO agent_routines VALUES (?, ?, ?, ?)',
                            (identifier, name, json.dumps(steps), 'waiting' if waiting else 'ready'))
-                self.library.event(db, f'Routine {"waiting for Music Assistant" if waiting else "saved"}: {name}')
+                self.library.event(db, f'Routine {"waiting for Spotify" if waiting else "saved"}: {name}')
             return self.describe(name, waiting)
 
         with self.library.connect() as db:
@@ -193,7 +138,7 @@ class RoutineFlows:
             raise ValueError('Choose prepare, resume, run, or cancel.')
         missing = self.missing(steps)
         if missing and any(step['kind'] == 'anythingmcp' for step in steps):
-            return {'answer': 'A required connector is unavailable. Check AnythingMCP in Connectors.'}
+            return {'answer': 'A required connector is unavailable. Check its status in Connectors.'}
         if row['state'] != 'ready' or missing:
             return self.describe(name, True)
         if not tablet and any(step['kind'] == 'open' for step in steps):
@@ -203,8 +148,8 @@ class RoutineFlows:
         for step in steps:
             try:
                 if step['kind'] == 'music':
-                    play_music(step['media'])
-                    done.append('sent playback request to Music Assistant')
+                    self.connector_gateway.play_spotify(step['media'])
+                    done.append('sent playback request to Spotify')
                 elif step['kind'] == 'anythingmcp':
                     data = self.connector_gateway.run(step['tool'], step['arguments'])
                     rendered = json.dumps(data, ensure_ascii=False)
@@ -218,7 +163,7 @@ class RoutineFlows:
             except (OSError, ValueError, http.client.HTTPException) as error:
                 prior = ('Completed steps: ' + ', '.join(done) + '. ') if done else ''
                 return {**result, 'answer': prior + (str(error) if isinstance(error, ValueError)
-                        else 'Music Assistant did not confirm the request. Check the player before retrying.')}
+                        else 'Spotify did not confirm the request. Check the player before retrying.')}
         with self.library.connect() as db:
             self.library.event(db, f'Ran routine: {name}')
         return {**result, 'answer': f'{name}: ' + ', '.join(done) + '.'}
@@ -226,7 +171,7 @@ class RoutineFlows:
     @staticmethod
     def describe(name, waiting):
         if waiting:
-            return {'answer': f'I saved {name} as a draft. Connect Music Assistant, then say “Resume the {name} routine.”',
+            return {'answer': f'I saved {name} as a draft. Connect Spotify, then say “Resume the {name} routine.”',
                     'routine_draft': {'name': name, 'state': 'waiting', 'setup_url': MUSIC_SETUP}}
         return {'answer': f'{name} is ready. Ask me to run it by name.',
                 'routine_draft': {'name': name, 'state': 'ready'}}

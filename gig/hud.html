@@ -196,6 +196,11 @@ body.companion .workspace form { max-width: 576px; gap: 16px; }
 #routine-plan-steps li { border: none; padding: 3px 0; }
 #routine-plan-status:empty, #connector-status:empty { display: none; }
 #routine-form .routine-fields { display: grid; gap: 8px; }
+#connector-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+body .workspace #connector-list .connector-row { padding: 14px; border: 1px solid var(--line); border-radius: 14px; }
+#connector-list .connector-row .connector-connect { display: inline-flex; align-items: center; min-height: 44px; }
+#connector-list .connector-connected { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }
+#connector-search { width: min(100%, 420px); margin-top: 4px; }
 .connector-row h3 { margin: 0; padding: 0; }
 .connector-row a { display: inline-block; margin-block: 6px 2px; }
 .connector-state { color: var(--muted); font-size: .875rem; }
@@ -851,7 +856,10 @@ SOFTWARE.
     </div>
     <div class="controls"><button type="button" id="return-to-routine" hidden>Return to routine</button></div>
     <p id="connector-status" role="status"></p>
+    <label for="connector-search">Search connectors</label>
+    <input id="connector-search" type="search" placeholder="Search apps or categories">
     <ul id="connector-list"></ul>
+    <button id="connector-more" type="button" hidden>Show more</button>
   </section>
 </div>
 <div class="workspace">
@@ -1705,12 +1713,16 @@ let routineRequest;
 let routineSaving = false;
 let connectorRequest;
 let connectorKey;
+let connectorCatalog = [];
+let connectorLimit = 24;
 
 function connectorSetupLink(connector) {
   if (!connector.setup_url || !publicLink(connector.setup_url)) return null;
   const link = document.createElement('a');
   link.href = connector.setup_url;
-  link.textContent = 'Set up ' + connector.label;
+  link.textContent = 'Connect';
+  link.className = 'connector-connect';
+  link.setAttribute('aria-label', 'Connect ' + connector.label);
   bindPublicLink(link);
   return link;
 }
@@ -1749,6 +1761,52 @@ function updatePlanConnectors(connectors) {
   drawRoutinePlan();
 }
 
+function renderConnectorCatalog() {
+  const query = byId('connector-search').value.trim().toLocaleLowerCase();
+  const shown = connectorCatalog.filter(item =>
+    [item.label, item.category, item.description].some(value => value?.toLocaleLowerCase().includes(query)));
+  renderList('connector-list', shown.slice(0, connectorLimit), (row, connector) => {
+    row.className = 'connector-row';
+    const heading = document.createElement('h3');
+    heading.textContent = connector.label;
+    const description = document.createElement('p');
+    description.textContent = connector.description;
+    const status = document.createElement('span');
+    status.className = 'connector-state';
+    const labels = { ready: 'Ready', needs_setup: 'Setup needed', unavailable: 'Unavailable' };
+    if (connector.ready) {
+      status.classList.add('connector-connected');
+      status.textContent = '✓ Connected';
+    } else status.textContent = labels[connector.status] || 'Setup needed';
+    row.append(heading, status, description);
+    const setup = !connector.ready && connectorSetupLink(connector);
+    if (setup) row.append(setup);
+    if (connector.tools?.length) {
+      const details = document.createElement('details');
+      details.className = 'connector-tools';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Available tools';
+      const tools = document.createElement('ul');
+      for (const tool of connector.tools) {
+        const entry = document.createElement('li');
+        entry.textContent = tool.label || tool.name || tool;
+        tools.append(entry);
+      }
+      details.append(summary, tools);
+      row.append(details);
+    }
+  }, 'No matching connectors.');
+  byId('connector-more').hidden = shown.length <= connectorLimit;
+}
+byId('connector-search').oninput = () => {
+  connectorLimit = 24;
+  renderConnectorCatalog();
+};
+byId('connector-more').onclick = () => {
+  connectorLimit += 24;
+  renderConnectorCatalog();
+};
+
 function refreshConnectors() {
   if (connectorRequest) return connectorRequest;
   if (connectionState !== 'Connected') {
@@ -1761,41 +1819,15 @@ function refreshConnectors() {
   connectorRequest = (async () => {
     try {
       const response = await workspaceRequest('/connectors', undefined, AbortSignal.timeout(12000));
-      const { connectors } = await response.json();
+      const { connectors, plan_dependencies = [] } = await response.json();
       const key = JSON.stringify(connectors);
       if (key !== connectorKey) {
-        renderList('connector-list', connectors, (row, connector) => {
-          row.className = 'connector-row';
-          const heading = document.createElement('h3');
-          heading.textContent = connector.label;
-          const description = document.createElement('p');
-          description.textContent = connector.description;
-          const status = document.createElement('span');
-          status.className = 'connector-state';
-          const labels = { ready: 'Ready', needs_setup: 'Setup needed', unavailable: 'Unavailable' };
-          status.textContent = labels[connector.status] || (connector.ready ? 'Ready' : 'Setup needed');
-          row.append(heading, status, description);
-          const setup = connectorSetupLink(connector);
-          if (setup) row.append(setup);
-          if (connector.tools?.length) {
-            const details = document.createElement('details');
-            details.className = 'connector-tools';
-            const summary = document.createElement('summary');
-            summary.textContent = 'Available tools';
-            const tools = document.createElement('ul');
-            for (const tool of connector.tools) {
-              const entry = document.createElement('li');
-              entry.textContent = tool.label || tool.name || tool;
-              tools.append(entry);
-            }
-            details.append(summary, tools);
-            row.append(details);
-          }
-        }, 'No connectors available on this server.');
+        connectorCatalog = connectors;
+        renderConnectorCatalog();
         connectorKey = key;
       }
       connectorStatus.textContent = '';
-      updatePlanConnectors(connectors);
+      updatePlanConnectors([...connectors, ...plan_dependencies]);
       return true;
     } catch (error) {
       connectorStatus.textContent = error.message;
@@ -2282,13 +2314,13 @@ async function refreshWorkspace() {
       row.textContent = routine.name;
       if (routine.state) {
         const waiting = routine.state === 'waiting';
-        row.append(waiting ? ' · Music connector needed' : ' · Ready');
+        row.append(waiting ? ' · Connector setup needed' : ' · Ready');
         if (waiting) {
           const setup = document.createElement('a');
-          setup.href = 'https://www.home-assistant.io/integrations/music_assistant/';
+          setup.href = 'https://anythingmcp.com/guides/spotify-to-mcp';
           setup.target = '_blank';
           setup.rel = 'noopener noreferrer';
-          setup.textContent = 'Set up Music Assistant';
+          setup.textContent = 'Connect Spotify';
           row.append(' ', setup);
         }
         row.append(action(waiting ? 'Resume setup' : 'Run', async () => {
@@ -2503,7 +2535,7 @@ function renderSharedThread(turns) {
       setup.href = turn.action.routine_draft.setup_url;
       setup.target = '_blank';
       setup.rel = 'noopener noreferrer';
-      setup.textContent = 'Set up Music Assistant';
+      setup.textContent = 'Connect Spotify';
       row.append(setup);
     }
     if (turn.action?.translation_mode) {

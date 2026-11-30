@@ -515,16 +515,11 @@ transcripts, and the paired Telegram chat share SQLite history. App actions
 use typed FastMCP tools and still enforce approval through Hey GIG. Telegram
 has no live camera tool.
 
-Say “Create a routine named Study that plays the Focus Mix playlist when I
-ask.” If music is disconnected, the routine is saved as a waiting draft.
-Set up the [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant/)
-and a playable playlist. On the backend set `GIG_MUSIC_URL` to the Home
-Assistant base URL, `GIG_MUSIC_TOKEN` to a Home Assistant access token, and
-`GIG_MUSIC_PLAYER` to the target Music Assistant `media_player` entity.
-Restart the backend and say “Resume the Study routine,” or tap **Resume
-setup** in Automations. Then say “Run the Study routine.” Supported steps
-are playing a playlist, pausing capture, and opening a tablet screen.
-Routine runs are initiated manually or by a conversational request.
+Spotify playlist routines use the AnythingMCP Spotify connector. Connect Spotify
+in the gateway, publish the `spotify_start_playback` tool on the MCP server,
+and set `GIG_SPOTIFY_PLAYBACK=1` on the Hey GIG backend. Spotify Premium and
+an active playback device are required. Include a Spotify playlist link or URI
+when creating the routine. Playback runs only when you start the saved routine.
 
 Research reports and longer responses use Markdown on the desktop and
 tablet, with a locally bundled markdown-it 15.0.3 renderer. Telegram uses
@@ -548,9 +543,7 @@ the gateway's read-only declaration before a tool can be used.
 In **Automations → Routines**, name the routine and write its actions. Try
 “Pause the camera and microphone, then open the library.” GIG previews the
 ordered steps and the connectors they require. The preview stays available while you open Connectors.
-Music steps ask for Music Assistant when its player is
-unavailable, and external lookups require a matching read-only AnythingMCP
-tool. After the required connectors are ready, save the preview and select
+Music steps use Spotify after setup. External lookups require a matching read-only AnythingMCP tool. The Connectors tab includes a searchable snapshot of the upstream catalog, and the Connect links open each provider’s setup guide. After the required connectors are ready, save the preview and select
 **Run** when you want it to execute. Routines currently use manual starts.
 
 ### Send Telegram messages to contacts

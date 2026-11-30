@@ -61,16 +61,22 @@ class RoutinePlannerTests(unittest.TestCase):
             self.planner.save('tablet', preview['plan_id'])
 
     def test_music_preview_stays_available_until_connector_becomes_ready(self):
-        steps = {'steps': [{'kind': 'music', 'media': 'Focus playlist'}]}
+        steps = {'steps': [{'kind': 'music', 'media': 'spotify:playlist:0123456789abcdefghijkl'}]}
         with patch('gig.routine_planner._model_plan', return_value=steps), \
-             patch('gig.routine_planner.music_connector_status', return_value=('needs_setup', 'Connect a player')):
+             patch.object(self.planner.gateway, 'spotify_status', return_value=('needs_setup', 'Connect a player')):
             preview = self.planner.plan('tablet', 'Study', 'Play the Focus playlist')
             self.assertFalse(preview['ready'])
-            self.assertEqual(preview['connectors'][0]['id'], 'music_assistant')
+            self.assertEqual(preview['connectors'][0]['id'], 'spotify')
             with self.assertRaisesRegex(ValueError, 'required connectors'):
                 self.planner.save('tablet', preview['plan_id'])
         self.assertEqual(self.flows.snapshot(), [])
-        with patch('gig.routine_planner.music_connector_status', return_value=('ready', '')), \
-             patch('gig.routine_flows.music_config', return_value=True):
+        with patch.object(self.planner.gateway, 'spotify_status', return_value=('ready', '')):
             result = self.planner.save('tablet', preview['plan_id'])
         self.assertEqual(result['routine_draft']['state'], 'ready')
+
+    def test_catalog_shows_services_and_spotify_without_gateway_cards(self):
+        entries = {entry['id']: entry for entry in self.planner.connectors(catalog=True)}
+        self.assertGreaterEqual(len(entries), 700)
+        self.assertNotIn('anythingmcp', entries)
+        self.assertNotIn('music_assistant', entries)
+        self.assertIn('spotify-to-mcp', entries['spotify']['setup_url'])
