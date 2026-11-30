@@ -365,6 +365,10 @@ body.companion .square-tool { display: grid; place-content: center; justify-item
 .conversation-heading { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 16px; }
 .conversation-heading h2 { margin: 0; }
 .conversation-heading button { min-height: 44px; }
+body.companion .agent-manual { display: none; }
+body.companion .agent-manual[data-agent-requested] { display: revert; }
+body.companion form.agent-manual[data-agent-requested] { display: grid; }
+.agent-result { white-space: pre-wrap; overflow-wrap: anywhere; }
 #app-notice {
   position: fixed; inset: auto 12px max(16px, env(safe-area-inset-bottom)); margin: 0 auto;
   z-index: 5; width: fit-content; max-width: min(480px, calc(100% - 24px));
@@ -810,7 +814,7 @@ SOFTWARE.
 <div class="workspace">
   <section data-screen="calls">
     <div class="create-row"><h2>Call history</h2>
-      <button class="create-button" type="button" data-editor="call-editor" aria-controls="call-editor" aria-expanded="false" aria-label="Draft a call" title="Draft a call"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
+      <button class="create-button agent-manual" type="button" data-editor="call-editor" aria-controls="call-editor" aria-expanded="false" aria-label="Draft a call" title="Draft a call"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-add"/></svg></button>
     </div>
     <div id="call-editor" hidden>
     <p id="call-mode-note">Demo calls stay in Hey GIG. Live calls require CALL-E on the Mac.</p>
@@ -831,6 +835,8 @@ SOFTWARE.
 </div>
 <div class="workspace">
   <section data-screen="translation">
+    <p id="agent-translation-result" class="companion-only agent-result">Ask GIG to translate text, start a live session, or translate a video.</p>
+    <div id="agent-translation-session" class="agent-manual">
     <h2>English ↔ Hindi</h2>
     <p id="translation-caption">Take turns speaking. Each reply plays on the other device.</p>
     <figure class="lens" id="translation-preview">
@@ -851,7 +857,7 @@ SOFTWARE.
     </dl>
     <audio id="translation-audio" controls hidden></audio>
     <p id="translation-timing" hidden></p>
-    <details>
+    <details id="translation-video-options">
       <summary>Translate a short video</summary>
       <p>Translates the first 30 seconds of spoken audio from a clip up to 16 MB.</p>
       <form id="video-form" class="call-form">
@@ -862,10 +868,13 @@ SOFTWARE.
       <video id="video-preview" class="caption-player" controls playsinline hidden></video>
       <p id="video-result" role="status"></p>
     </details>
+    </div>
   </section>
 </div>
 <div class="workspace">
   <section data-screen="tools">
+    <p id="agent-research-result" class="companion-only agent-result">Ask GIG to research a topic. Sources and evidence appear in Activity.</p>
+    <div class="agent-manual">
     <h2>Ask about the camera</h2>
     <form id="vision-form" class="call-form">
       <label>Camera action <select id="vision-mode"><option value="ask">Ask a question</option>
@@ -885,12 +894,15 @@ SOFTWARE.
     </form>
     <p id="research-result" class="call-task" role="status"></p>
     <ul id="research-sources"></ul>
+    </div>
   </section>
 </div>
 <div class="workspace">
   <section data-screen="maps">
-    <h2>Plan directions</h2>
-    <form id="maps-form" class="call-form">
+    <p id="agent-directions-result" class="companion-only agent-result">Ask GIG for directions to see a route here.</p>
+    <a id="agent-directions-link" class="companion-only" hidden target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
+    <h2 class="agent-manual">Plan directions</h2>
+    <form id="maps-form" class="call-form agent-manual">
       <label>From <input id="maps-origin" required maxlength="200"></label>
       <label class="companion-only" hidden id="maps-location-label"><span><input id="maps-use-location" type="checkbox"> Use my location as the starting point</span></label>
       <label>To <input id="maps-destination" required maxlength="200"></label>
@@ -938,6 +950,15 @@ SOFTWARE.
     <h2 id="nav-documents">Documents</h2>
     <ul aria-labelledby="nav-documents">
       <li><button type="button" data-go="library" data-tab="library"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-library"/></svg><span>Library</span></button></li>
+    </ul>
+  </div>
+  <div class="nav-group">
+    <h2 id="nav-assist">Agent tools</h2>
+    <ul aria-labelledby="nav-assist">
+      <li><button type="button" data-go="translation" data-tab="translation"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-translation"/></svg><span>Translation</span></button></li>
+      <li><button type="button" data-go="maps" data-tab="maps"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-maps"/></svg><span>Directions</span></button></li>
+      <li><button type="button" data-go="calls" data-tab="calls"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-calls"/></svg><span>Calls</span></button></li>
+      <li><button type="button" data-go="tools" data-tab="tools"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tools"/></svg><span>Research</span></button></li>
     </ul>
   </div>
   <div class="nav-group">
@@ -1002,7 +1023,7 @@ function showScreen(view, scroll = true) {
   }
   const selected = nav.querySelector(`[data-view="${view}"]`);
   const tab = ['routines', 'reminders'].includes(view) ? 'automations' : view;
-  const titles = { home: 'Home', automations: 'Automations', assistant: 'Ask GIG', tools: 'Research & vision', maps: 'Directions' };
+  const titles = { home: 'Home', automations: 'Automations', assistant: 'Ask GIG', tools: 'Research', maps: 'Directions', translation: 'Translation' };
   const heading = document.querySelector('h1');
   heading.textContent = companion ? (titles[view] || selected?.textContent) : selected?.textContent;
   document.body.dataset.screenCurrent = view;
@@ -1897,7 +1918,9 @@ async function refreshWorkspace() {
       renderActivity();
     }
     if (companion) {
-      renderSharedThread(state.conversation || []);
+      const turns = state.conversation || [];
+      renderSharedThread(turns);
+      renderAgentResults(turns);
       if (document.body.dataset.screenCurrent === 'library') refreshCapturedPhotos();
     }
     if (!byId('connection').dataset.connected) {
@@ -1930,6 +1953,20 @@ async function refreshWorkspace() {
   } finally {
     clearTimeout(deadline);
     activeSession.signal.removeEventListener('abort', cancel);
+  }
+}
+
+function renderAgentResults(turns) {
+  const research = turns.findLast(turn => turn.action?.research);
+  const translation = turns.findLast(turn => turn.action?.translation_text);
+  const directions = turns.findLast(turn => turn.action?.route?.url);
+  if (research) byId('agent-research-result').textContent = research.answer;
+  if (translation) byId('agent-translation-result').textContent = translation.answer;
+  if (directions) {
+    byId('agent-directions-result').textContent = directions.answer;
+    const link = byId('agent-directions-link');
+    link.href = directions.action.route.url;
+    link.hidden = false;
   }
 }
 
@@ -1970,6 +2007,7 @@ function renderSharedThread(turns) {
       translation.type = 'button';
       translation.textContent = turn.action.translation_mode === 'video' ? 'Choose video' : 'Open live translation';
       translation.onclick = () => {
+        byId('agent-translation-session').setAttribute('data-agent-requested', '');
         showScreen('translation');
         if (turn.action.translation_mode === 'video') {
           byId('video-form').closest('details').open = true;
@@ -2937,6 +2975,7 @@ updateMapsOptions();
 
 function prepareRequestedRoute(request) {
   if (!companion) return;
+  byId('maps-form').setAttribute('data-agent-requested', '');
   byId('maps-destination').value = request.destination;
   byId('maps-mode').value = request.mode;
   byId('maps-use-location').checked = canTrackLocation();

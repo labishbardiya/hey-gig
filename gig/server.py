@@ -137,6 +137,9 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             action['route'] = {'url': result['route']['url']}
         if result.get('call_draft'):
             action['call_draft'] = result['call_draft']
+        for kind in ('research', 'translation_text'):
+            if result.get(kind):
+                action[kind] = True
         if result.get('translation_mode'):
             action['translation_mode'] = result['translation_mode']
         if result.get('pdf'):
@@ -179,7 +182,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                     return action
             researched = research_question(library, command)
             if researched:
-                return researched
+                return {**researched, 'research': True}
         try:
             proposal = voice_proposal(voice_jobs, session, command, active_document) if voice_jobs else None
         except ValueError as error:
@@ -206,9 +209,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 target = translation[2].title()
                 source = 'Hindi' if re.search(r'[\u0900-\u097f]', phrase) else 'English'
                 if target == source:
-                    return {'answer': phrase}
+                    return {'answer': phrase, 'translation_text': True}
                 try:
-                    return {'answer': translate_text(phrase, source if target != 'English' else 'Hindi or Hinglish', target)}
+                    answer = translate_text(phrase, source if target != 'English' else 'Hindi or Hinglish', target)
+                    return {'answer': answer, 'translation_text': True}
                 except (ValueError, OSError, subprocess.SubprocessError) as error:
                     return {'answer': str(error) if isinstance(error, ValueError) else 'The local translation service is unavailable.'}
             route = re.fullmatch(
