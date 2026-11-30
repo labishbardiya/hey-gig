@@ -356,6 +356,12 @@ body.companion #home-voice {
 body.companion .ask-field #home-voice[aria-pressed=true]:not(:disabled) {
   color: var(--accent); background: var(--app-well); border-color: var(--accent);
 }
+.reply-readout { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin: 8px 4px 0; }
+.reply-readout label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; }
+.reply-readout audio { width: min(100%, 280px); }
+.reply-readout p { margin: 0; }
+.reply-readout p:empty { display: none; }
+.companion .legacy-readout { display: none; }
 #home-voice-status { margin: 8px 4px 0; }
 #home-voice-status:empty { display: none; }
 .home-stage { margin: 20px 0 24px; }
@@ -675,6 +681,11 @@ SOFTWARE.
       <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-microphone-on"/></svg><span>Voice</span>
     </button>
   </form>
+  <div class="reply-readout">
+    <label><input type="checkbox" data-readout-preference checked> Read replies aloud</label>
+    <audio id="home-readout-audio" aria-label="Spoken Ask GIG reply" controls hidden></audio>
+    <p id="home-readout-status" role="status"></p>
+  </div>
   <p id="home-voice-status" role="status"></p>
   <figure class="lens home-stage" id="home-stage">
     <span class="camera-placeholder">Waiting for the glasses camera</span>
@@ -974,6 +985,11 @@ SOFTWARE.
     <div class="markdown-body" id="assistant-answer" role="status"></div>
     <p id="assistant-frame-evidence" hidden></p>
     <audio id="assistant-audio" controls hidden></audio>
+    <div class="reply-readout legacy-readout">
+      <label><input type="checkbox" data-readout-preference checked> Read replies aloud</label>
+      <audio id="desktop-readout-audio" aria-label="Spoken Ask GIG reply" controls hidden></audio>
+      <p id="desktop-readout-status" role="status"></p>
+    </div>
     <details id="project-brief" class="call-form" hidden>
       <summary>Project brief</summary>
       <div class="markdown-body" id="project-preview"></div>
@@ -1405,6 +1421,7 @@ function setConnectionState(state) {
     renderApprovalCount(0);
     pauseNavigationTracking('Live guidance paused while disconnected.');
     cameras.forEach(camera => clear(camera, 'Offline'));
+    stopReadout();
     endConversation('Voice stopped because the connection was lost.');
   }
   refreshVoiceUI();
@@ -2703,6 +2720,10 @@ let renderedThread;
 let homeHistoryFloor;
 function renderSharedThread(turns) {
   const last = turns.at(-1)?.id ?? 0;
+  const newestTelegram = turns.findLast(turn => turn.id > (renderedThread ?? last) && turn.source === 'telegram');
+  if (newestTelegram && document.body.dataset.screenCurrent === 'home' && !assistantBusy) {
+    readAssistantReply(newestTelegram.answer);
+  }
   homeHistoryFloor ??= last;
   if (renderedThread === last) return;
   renderedThread = last;
@@ -2721,6 +2742,23 @@ function renderSharedThread(turns) {
     channel.textContent = turn.source === 'telegram' ? 'Telegram' : 'Hey GIG';
     renderMarkdown(answer, turn.answer);
     row.append(prompt, document.createElement('br'), channel, answer);
+    const tools = turn.action?.tool_execution;
+    if (Array.isArray(tools) && tools.length) {
+      const details = document.createElement('details');
+      const heading = document.createElement('summary');
+      const actions = document.createElement('ul');
+      heading.textContent = 'Tools used';
+      for (const step of tools.slice(0, 12)) {
+        if (typeof step?.tool !== 'string' || typeof step.status !== 'string') continue;
+        const item = document.createElement('li');
+        item.textContent = `${step.tool.replaceAll('_', ' ')} · ${step.status}`;
+        actions.append(item);
+      }
+      if (actions.childElementCount) {
+        details.append(heading, actions);
+        row.append(details);
+      }
+    }
     if (turn.action?.telegram_message) {
       const review = document.createElement('button');
       review.type = 'button';
@@ -2870,9 +2908,9 @@ byId('home-capture-photo').onclick = async () => {
   const status = byId('home-capture-status');
   status.textContent = 'Saving photo…';
   try {
-    await workspaceRequest('/captures', {});
+    const photo = await (await workspaceRequest('/captures', {})).json();
     status.textContent = '';
-    showNotice('Photo saved to Library');
+    showCaptureSaved(photo.id);
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -2969,6 +3007,12 @@ async function refreshCapturedPhotos() {
   }
 }
 
+function showCaptureSaved(id) {
+  if (!Number.isSafeInteger(id) || id < 1) return;
+  showNotice(`Photo ${id} saved to Library`);
+  refreshCapturedPhotos();
+}
+
 captureForm.onsubmit = async event => {
   event.preventDefault();
   if (!selectedCaptures.size) return;
@@ -2999,6 +3043,7 @@ captureForm.onsubmit = async event => {
 
 async function runAssistant(mode, data, stayHome = false) {
   if (assistantBusy || liveConversation || (mode === 'voice' && translating)) return;
+  stopReadout();
   assistantBusy = true;
   refreshVoiceUI();
   const epoch = microphoneEpoch;
@@ -3051,7 +3096,9 @@ async function runAssistant(mode, data, stayHome = false) {
       frameEvidence.textContent = `Used ${result.frames_used} camera frame${result.frames_used === 1 ? '' : 's'}.`;
       frameEvidence.hidden = false;
     }
+    showCaptureSaved(result.capture);
     if (result.audio) await playReply(byId('assistant-audio'), result.audio);
+    else if (mode === 'text') readAssistantReply(result.answer);
     if (result.project_brief) {
       byId('project-markdown').value = result.project_brief;
       renderMarkdown(byId('project-preview'), result.project_brief);
@@ -3254,6 +3301,7 @@ function voiceSignal(active, signal) {
   if (signal.event === 'ended') return endConversation('Cloud voice ended');
   if (signal.event === 'ready') setVoiceStatus(active, 'Cloud voice ready');
   if (signal.event === 'navigation') showAssistantNavigation(signal);
+  if (signal.event === 'capture_saved') showCaptureSaved(signal.capture);
   if (signal.event === 'user_started') {
     active.speaking = true;
     active.awaitingReply = true;
@@ -3304,6 +3352,7 @@ async function announceVoiceEvents(active) {
 
 async function startConversation(mode, origin = 'assistant') {
   if (liveConversation || microphonePaused || connectionState !== 'Connected') return;
+  stopReadout();
   const active = { mode, origin, metrics: {}, cursor: 0 };
   liveConversation = active;
   byId('voice-metrics').hidden = true;
@@ -3360,6 +3409,7 @@ async function startConversation(mode, origin = 'assistant') {
         ++voicePlanVersion;
         byId('assistant-transcript').textContent = result.transcript || '';
         renderMarkdown(byId('assistant-answer'), result.answer);
+        showCaptureSaved(result.capture);
         showAssistantNavigation(result);
         if (result.voice_plan) renderVoicePlan(result.voice_plan);
         if (result.audio) {
@@ -3409,7 +3459,12 @@ byId('home-voice').onclick = () => {
 byId('voice-local').onclick = () => startConversation('local');
 byId('voice-cloud').onclick = () => startConversation('cloud');
 byId('voice-end').onclick = () => endConversation();
-document.addEventListener('visibilitychange', () => { if (document.hidden) endConversation(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stopReadout();
+    endConversation();
+  }
+});
 byId('assistant-form').onsubmit = event => {
   event.preventDefault();
   runAssistant('text', { command: byId('assistant-command').value });
@@ -3827,7 +3882,57 @@ async function playReply(audio, encoded) {
   audio.hidden = false;
   try { await audio.play(); } catch (_) { /* The playback control stays visible. */ }
 }
+const readoutOptions = [...document.querySelectorAll('[data-readout-preference]')];
+const readoutAudio = byId(companion ? 'home-readout-audio' : 'desktop-readout-audio');
+const readoutStatus = byId(companion ? 'home-readout-status' : 'desktop-readout-status');
+let readoutEnabled = true;
+let readoutRequest;
+try { readoutEnabled = localStorage.getItem('hey-gig-read-replies') !== 'off'; } catch (_) {}
+for (const option of readoutOptions) {
+  option.checked = readoutEnabled;
+  option.onchange = () => {
+    readoutEnabled = option.checked;
+    for (const checkbox of readoutOptions) checkbox.checked = readoutEnabled;
+    try { localStorage.setItem('hey-gig-read-replies', readoutEnabled ? 'on' : 'off'); } catch (_) {}
+    if (!readoutEnabled) stopReadout();
+  };
+}
+function stopReadout() {
+  readoutRequest?.abort();
+  readoutRequest = undefined;
+  clearAudio(readoutAudio);
+  readoutStatus.textContent = '';
+}
+
+async function readAssistantReply(answer) {
+  if (!readoutEnabled || !answer?.trim() || document.hidden || liveConversation ||
+      translating || translatingVideo || connectionState !== 'Connected') return;
+  stopReadout();
+  const request = new AbortController();
+  readoutRequest = request;
+  const characters = Array.from(answer);
+  const excerpt = characters.length > 3000;
+  const text = excerpt ? characters.slice(0, 2960).join('').replace(/\s+\S*$/, '') +
+    '\nThe rest of the reply is on screen.' : answer;
+  try {
+    const response = await workspaceRequest('/voice/read', { text }, request.signal);
+    const audio = await response.blob();
+    if (readoutRequest !== request) return;
+    readoutAudio.src = URL.createObjectURL(audio);
+    readoutAudio.hidden = false;
+    try {
+      await readoutAudio.play();
+      if (readoutRequest === request && excerpt) readoutStatus.textContent = 'Readout covers the first part. Full reply is on screen.';
+    } catch (_) {
+      if (readoutRequest === request) readoutStatus.textContent = 'Press Play to hear the reply.';
+    }
+  } catch (_) {
+    if (readoutRequest === request) readoutStatus.textContent = 'Readout unavailable. The reply is on screen.';
+  }
+}
+
 function clearTranslation() {
+  stopReadout();
   translationStream?.getTracks().forEach(track => track.stop());
   clearAudio(byId('translation-audio'));
   clearAudio(byId('assistant-audio'));

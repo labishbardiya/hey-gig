@@ -54,6 +54,14 @@ alt="DNS:$host"
 if printf '%s\n' "$host" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
     alt="IP:$host"
 fi
+if [ -n "${GIG_TABLET_DNS_ALIAS:-}" ]; then
+    alias=$(printf '%s' "$GIG_TABLET_DNS_ALIAS" | tr '[:upper:]' '[:lower:]')
+    if ! printf '%s\n' "$alias" | LC_ALL=C grep -Eq '^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$'; then
+        printf '%s\n' 'Choose a DNS name for GIG_TABLET_DNS_ALIAS.' >&2
+        exit 2
+    fi
+    alt="$alt,DNS:$alias"
+fi
 cat > "$work/leaf.ext" <<EOF
 basicConstraints = critical,CA:FALSE
 keyUsage = critical,digitalSignature,keyEncipherment

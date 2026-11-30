@@ -25,7 +25,8 @@ _HISTORY_QUESTION = re.compile(
 _EXPLICIT_CAMERA = re.compile(
     r'\b(?:camera|live (?:view|feed)|camera frame|in (?:this|the) (?:frame|scene)|'
     r'what (?:do you|can you) see|(?:what|where) am i looking at|'
-    r'(?:in front of|in my hand)|(?:what|where|which) did you (?:just )?see)\b',
+    r'(?:in front of|in my hand)|on (?:my|the|this) screen|describe (?:the|this) screen|'
+    r'(?:what|where|which) did you (?:just )?see)\b',
     re.I,
 )
 _VISUAL_QUESTION = re.compile(

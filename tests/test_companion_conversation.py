@@ -176,6 +176,22 @@ class SharedConversationTests(unittest.TestCase):
         context = workspace_context(library, None, 'Tell me about hibiscus')
         self.assertIn('hibiscus', context['related_older_conversation'][0]['prompt'])
 
+    def test_workspace_context_follows_actual_scan_deliveries(self):
+        from gig.delivery import Deliveries
+        from gig.workspace_memory import workspace_context
+
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        library = Library(temp + '/library.db')
+        delivery = Deliveries(library)
+        match = library.add_document(b'PDF', 1, page_texts=['Hibiscus project'])
+        unrelated = library.add_document(b'PDF', 1, page_texts=['Apple project'])
+        with patch('gig.delivery.drive_configured', return_value=True):
+            delivery.draft({'channel': 'drive', 'document': match})
+            delivery.draft({'channel': 'drive', 'document': unrelated})
+        context = workspace_context(library, None, 'Hibiscus')
+        self.assertEqual(context['document_deliveries'],
+                         [{'document': match, 'channel': 'drive', 'state': 'pending'}])
+
     def test_research_detail_belongs_to_its_activity(self):
         with tempfile.TemporaryDirectory() as temp:
             library = Library(temp + '/library.db')

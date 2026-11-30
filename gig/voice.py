@@ -7,6 +7,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 import wave
 from datetime import datetime, timedelta
@@ -169,7 +170,10 @@ def synthesize(text, voice=None, *, rate=None):
 def synthesize_assistant(text):
     from gig.markdown_output import spoken_markdown
 
-    text = spoken_markdown(text)
+    return _synthesize_assistant_text(spoken_markdown(text))
+
+
+def _synthesize_assistant_text(text):
     language = 'HI' if re.search(r'[\u0900-\u097f]', text) else 'EN'
     override = os.environ.get(f'GIG_ASSISTANT_VOICE_{language}')
     voice = override or ('Lekha' if language == 'HI' else 'Tara')
@@ -181,6 +185,32 @@ def synthesize_assistant(text):
         if override or language == 'HI':
             raise
         return synthesize(text, 'Samantha', rate=165)
+
+
+def synthesize_readout(text):
+    """Synthesize bounded, sentence-friendly pieces without the short turn truncation."""
+    from gig.markdown_output import spoken_markdown
+
+    cleaned = spoken_markdown(text)
+    cleaned = re.sub(r'https?://[^\s)]+', '', cleaned)
+    cleaned = re.sub(r'(?m)^\s*\|?[ :|\-]+\|\s*$', '', cleaned)
+    cleaned = re.sub(r'\s*\|\s*', '. ', cleaned)
+    chunks = textwrap.wrap(cleaned, 450, break_on_hyphens=False)
+    if not chunks:
+        raise ValueError('No spoken text was available.')
+    output = io.BytesIO()
+    with wave.open(output, 'wb') as joined:
+        for chunk in chunks:
+            with wave.open(io.BytesIO(_synthesize_assistant_text(chunk)), 'rb') as part:
+                if joined.tell() == 0:
+                    joined.setnchannels(part.getnchannels())
+                    joined.setsampwidth(part.getsampwidth())
+                    joined.setframerate(part.getframerate())
+                elif (joined.getnchannels(), joined.getsampwidth(), joined.getframerate()) != (
+                        part.getnchannels(), part.getsampwidth(), part.getframerate()):
+                    raise ValueError('The voice engine produced inconsistent audio.')
+                joined.writeframesraw(part.readframes(part.getnframes()))
+    return output.getvalue()
 
 
 def answer_document(pdf, question):

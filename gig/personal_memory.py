@@ -13,10 +13,69 @@ _LOOPBACK = {'127.0.0.1', '::1', 'localhost'}
 _PREFERENCES_FILE = 'hey-gig-preferences.md'
 _MAX_PREFERENCES = 12
 _MAX_MEMORY_CHARS = 1800
+_SAVE = re.compile(r'(?:please )?remember(?: that)? (.+)', re.IGNORECASE)
+_FORGET = re.compile(r'(?:please )?forget(?: (?:that|my))? (.+)', re.IGNORECASE)
+_ASSIGNMENT = re.compile(r'(?:my )?([a-z][a-z_ ]{0,31}?)(?:\s*[:=]\s*| is )(.+)', re.IGNORECASE)
+_PREFERENCE = re.compile(r'(?:i )?prefer (.+)', re.IGNORECASE)
+_SHOW_ALL = re.compile(r'what (?:do you remember about me|are my (?:saved )?preferences)|show (?:my |saved )?preferences', re.IGNORECASE)
+_SHOW_ONE = re.compile(r'(?:what is|what s) my (.+)', re.IGNORECASE)
+_SENSITIVE = re.compile(r'\b(?:password|passphrase|secret|api[_ ]?key|access[_ ]?token|private[_ ]?key)\b', re.IGNORECASE)
 
 
 def _serialize(preferences):
     return json.dumps(preferences, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+
+
+def _spoken_key(label):
+    key = '_'.join(label.casefold().strip(' .?!').split())
+    return key.removeprefix('my_')
+
+
+def memory_command(memory, command):
+    """Handle explicit memory edits before any model or delegated tool runs."""
+    text = command.strip()
+    save = _SAVE.fullmatch(text)
+    forget = _FORGET.fullmatch(text)
+    if not (save or forget):
+        question = text.rstrip('?.!').replace('’', ' ').replace("'", ' ')
+        if _SHOW_ALL.fullmatch(question):
+            summary = ', '.join(f'{key.replace("_", " ")}: {value}' for key, value in memory.snapshot().items())
+            return {'answer': f'Your saved preferences are {summary}.' if summary else
+                    'You have no saved preferences yet.',
+                    'history_answer': 'I read your saved preferences.'}
+        match = _SHOW_ONE.fullmatch(question)
+        if match and _KEY.fullmatch(key := _spoken_key(match[1])) and (value := memory.get(key)) is not None:
+            return {'answer': f'I have {value} saved as your {key.replace("_", " ")}.',
+                    'history_answer': f'I read your saved {key.replace("_", " ")}.'}
+        return None
+    if forget:
+        key = _spoken_key(forget[1])
+        try:
+            if key == 'preferences' or memory.get(key) is None:
+                return {'answer': 'I could not find that saved preference. Ask what preferences I have saved.'}
+            memory.delete(key)
+        except ValueError as error:
+            return {'answer': str(error)}
+        return {'answer': f'I removed the saved {key.replace("_", " ")} preference.'}
+
+    value = save[1].strip().rstrip('.')
+    assignment = _ASSIGNMENT.fullmatch(value)
+    preference = _PREFERENCE.fullmatch(value)
+    if assignment:
+        key, value = _spoken_key(assignment[1]), assignment[2]
+    elif preference:
+        key, value = 'reply_style', preference[1]
+    else:
+        return {'answer': 'Tell me what label to remember. For example, “Remember that my project is Terra.”'}
+    if _SENSITIVE.search(f'{key} {value}') or re.search(r'(?:\bnvapi-|\bsk-[a-z0-9])', value, re.I):
+        return {'answer': 'Keep credentials in connector settings. I did not add them to memory.',
+                'history_prompt': 'Attempted to save a sensitive preference.'}
+    try:
+        memory.set(key, value)
+    except ValueError as error:
+        return {'answer': str(error)}
+    return {'answer': f'I saved your {key.replace("_", " ")} for future chats.',
+            'history_prompt': f'Remember my {key.replace("_", " ")}.'}
 
 
 class PersonalMemory:

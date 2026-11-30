@@ -47,6 +47,58 @@ class CaptureTests(unittest.TestCase):
                 server.server_close()
                 server_thread.join(timeout=5)
 
+    def test_ask_gig_captures_the_live_frame_by_text_and_voice(self):
+        with TemporaryDirectory() as directory, patch.object(Captures, 'inspect_next'), patch.object(
+                Captures, 'describe_next'), patch(
+                    'gig.server.decode_microphone'), patch(
+                    'gig.server.transcribe_conversation', return_value='Hey GIG, take a picture.'), patch(
+                    'gig.server.synthesize_assistant', return_value=b'voice-confirmation'):
+            server = make_server('127.0.0.1', 0, 'test-token', Path(directory) / 'library.sqlite3')
+            server_thread = Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            root = f'http://127.0.0.1:{server.server_port}'
+
+            def request(path, body=None, **extra_headers):
+                headers = {'Authorization': 'Bearer test-token',
+                           'X-GIG-Conversation': 'hey-gig-shared', **extra_headers}
+                with urlopen(Request(root + path, data=body, headers=headers), timeout=5) as response:
+                    return response.read()
+
+            command = b'{"command":"Capture the frame."}'
+            jpeg = b'\xff\xd8first-camera-frame\xff\xd9'
+            newer = b'\xff\xd8newer-camera-frame\xff\xd9'
+            try:
+                missing = json.loads(request('/assistant/text', command))
+                self.assertNotIn('capture', missing)
+                self.assertIn('live camera frame', missing['answer'])
+
+                request('/frame/reading', jpeg)
+                typed = json.loads(request('/assistant/text', command))
+                self.assertEqual(typed['capture'], 1)
+                self.assertEqual(request('/captures/1'), jpeg)
+
+                request('/frame/reading', newer)
+                privacy = json.loads(request('/privacy'))
+                spoken = json.loads(request('/assistant/tablet-voice', b'sample voice', **{
+                    'X-GIG-Privacy-Epoch': privacy['microphone_epoch']}))
+                self.assertEqual(spoken['capture'], 2)
+                self.assertEqual(request('/captures/2'), newer)
+                self.assertIn('audio', spoken)
+                history = json.loads(request('/assistant/history'))
+                self.assertEqual(history[-1]['action']['capture'], 2)
+
+                request('/privacy', b'{"paused":true,"device":"camera"}')
+                denied = json.loads(request('/assistant/text', command))
+                self.assertEqual(denied['answer'], 'The camera is paused.')
+                request('/privacy', b'{"paused":false,"device":"camera"}')
+                old = json.loads(request('/assistant/text', command))
+                self.assertNotIn('capture', old)
+                self.assertEqual(len(json.loads(request('/captures'))), 2)
+            finally:
+                server.shutdown()
+                server.server_close()
+                server_thread.join(timeout=5)
+
     def test_pdf_keeps_capture_order_and_indexes_photo_evidence(self):
         with TemporaryDirectory() as directory:
             library = Library(Path(directory) / 'library.sqlite3')

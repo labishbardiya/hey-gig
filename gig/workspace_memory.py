@@ -13,6 +13,10 @@ def workspace_context(library, memory, question):
     words = sorted(set(_WORD.findall(question.casefold())) - _STOP)[:8]
     state = library.snapshot()
     recent = library.conversation(6)
+    photos = search_capture_memory(library, question)
+    scans = library.search_document_memory(question, limit=3) if words else []
+    referenced = sorted({hit['document'] for hit in scans} |
+                        {link['document'] for photo in photos for link in photo['pdf_pages']})[:6]
     with library.connect() as db:
         older = []
         if words:
@@ -35,6 +39,12 @@ def workspace_context(library, memory, question):
         routines = [dict(row) for row in db.execute(
             'SELECT name, state FROM agent_routines ORDER BY name LIMIT 12'
         )] if 'agent_routines' in tables else []
+        document_links = []
+        if referenced and 'deliveries' in tables:
+            placeholders = ','.join('?' for _ in referenced)
+            document_links = [dict(row) for row in db.execute(
+                f'SELECT document_id AS document, channel, state FROM deliveries '
+                f'WHERE document_id IN ({placeholders}) ORDER BY id DESC LIMIT 6', referenced)]
     ranked = []
     for entry in library.recent_evidence():
         sources = []
@@ -55,8 +65,9 @@ def workspace_context(library, memory, question):
         'conversation': turns(recent),
         'related_older_conversation': turns(older),
         'research': [entry for _, entry in sorted(ranked, key=lambda hit: hit[0], reverse=True)[:2]],
-        'photos': search_capture_memory(library, question),
-        'scans': (library.search_document_memory(question, limit=3) if words else []),
+        'photos': photos,
+        'scans': scans,
+        'document_deliveries': document_links,
         'recent_documents': state['documents'][:5],
         'reminders': [{'title': row['title'], 'due': row['due']}
                       for row in state['reminders'] if row['state'] == 'scheduled'][:12],

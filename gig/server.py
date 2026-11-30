@@ -27,11 +27,12 @@ from gig.markdown_output import SCIENCE_OUTPUT
 from gig.dialogue import advance
 from gig.translation import local_reply, translate_text, translate_turn, translate_video_clip
 from gig.vision import FrameHistory, VisionPrivacyChanged, VisionUnavailable, answer_live, is_camera_question, pick_live_frame
-from gig.research import compare_sources, is_browser_challenge, read_public_source, research_question
+from gig.research import compare_sources, is_browser_challenge, read_public_source
+from gig.research_escalation import research_escalation, should_check_public
 from gig.scan import extract_lines, inspect_page, read_qr
 from gig.ocr import MAX_PAGES, searchable_document, searchable_pdf
-from gig.personal_memory import PersonalMemory
-from gig.voice import decode_microphone, synthesize_assistant, transcribe_conversation
+from gig.personal_memory import PersonalMemory, memory_command
+from gig.voice import decode_microphone, synthesize_assistant, synthesize_readout, transcribe_conversation
 from gig.voice_control import voice_proposal
 from gig.voice_jobs import VoiceJobs
 from gig.messaging import _telegram_token
@@ -43,6 +44,12 @@ from gig.routine_planner import RoutinePlanner
 from gig.supervisor import run_supervisor
 
 MAX_FRAME = 2 * 1024 * 1024
+CAPTURE_COMMAND = re.compile(
+    r"(?:(?:hey[ ,]+)?gig[ ,]+)?(?:(?:could|can|would) you |please )?"
+    r"(?:capture(?: (?:the|this|the current|current|a) (?:frame|photo|picture|image))?"
+    r"|(?:take|snap|save) (?:a|the|this|the current|current) (?:photo|picture|frame|image))"
+    r"(?: (?:now|please))?[.!?]*", re.I,
+)
 
 
 class Frames:
@@ -91,10 +98,12 @@ class Frames:
             frame = self.data.get(camera)
         return frame[1] if frame and time.monotonic() - frame[0] < 5 else None
 
-    def save_latest(self, captures):
+    def save_latest(self, captures, *, camera_epoch=None):
         with self.lock:
             if self.capture['camera']:
                 raise PermissionError('The camera is paused.')
+            if camera_epoch is not None and camera_epoch != self.epochs['camera']:
+                raise PermissionError('Camera privacy changed. Ask again to take a photo.')
             frame = self.data.get('reading')
             if not frame or time.monotonic() - frame[0] >= 5:
                 raise ValueError('Wait for a live camera frame before taking a photo.')
@@ -131,6 +140,7 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
     routine_planner = RoutinePlanner(library, routine_flows, connector_gateway) if library else None
     ocr_slot = threading.Lock()
     voice_slot = threading.Lock()
+    readout_slot = threading.Lock()
     tools_slot = threading.Lock()
     vision_slot = threading.Lock()
     dialogue_lock = threading.Lock()
@@ -147,6 +157,22 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
     if library:
         threading.Thread(target=index_saved_documents, daemon=True).start()
 
+    def capture_command(command, *, allowed=True, camera_privacy=None):
+        if not CAPTURE_COMMAND.fullmatch(command.strip()):
+            return None
+        if not allowed:
+            return {'answer': 'Ask from Hey GIG on the tablet to capture a live photo.'}
+        if camera_privacy and camera_privacy['paused']:
+            return {'answer': 'The camera is paused.'}
+        try:
+            photo = frames.save_latest(
+                captures, camera_epoch=camera_privacy['epoch'] if camera_privacy else None)
+        except (PermissionError, ValueError) as error:
+            return {'answer': str(error)}
+        except (OSError, sqlite3.Error):
+            return {'answer': 'The photo could not be saved. Check the workspace and try again.'}
+        return {'answer': f'Photo {photo["id"]} saved to Library.', 'capture': photo['id']}
+
     def shared_reply(command, source, **kwargs):
         if not kwargs.get('active_document'):
             kwargs['active_document'] = library.conversation_document(source)
@@ -155,13 +181,15 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             return assistant_reply(text, 'hey-gig-shared', allow_camera=source != 'telegram',
                                    telegram_owner=owner, **kwargs)
 
-        result = None
+        result = capture_command(command, allowed=source == 'app', camera_privacy=kwargs.get('voice_privacy'))
+        if result is None:
+            result = memory_command(memory, command)
         # Finish any existing slot-filling draft through the original handler.
         with dialogue_lock:
             draft = drafts.get('hey-gig-shared')
             active_draft = draft and draft[0] >= time.monotonic() - 1800
         active_proposal = voice_jobs.current('hey-gig-shared') if source == 'app' else None
-        if active_proposal and re.match(r'^(?:no|actually|wait|use|choose|switch|make it|approve|confirm)\b',
+        if result is None and active_proposal and re.match(r'^(?:no|actually|wait|use|choose|switch|make it|approve|confirm)\b',
                                        command.strip(), re.I):
             try:
                 result = voice_proposal(voice_jobs, 'hey-gig-shared', command, kwargs['active_document'])
@@ -169,12 +197,25 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 result = {'answer': str(error)}
         if result is None:
             result = video_link_command(command)
+        if result is None and not active_draft:
+            result = research_escalation(library, command)
+        if (result is None and not active_draft and source != 'telegram'
+                and is_camera_question(command)):
+            try:
+                result = answer_camera(command, kwargs.get('voice_privacy'), voice_anchor=kwargs.get('voice_anchor'))
+            except (VisionUnavailable, VisionPrivacyChanged, ValueError) as error:
+                result = {'answer': str(error)}
         if supervisor_enabled and not active_draft and result is None:
             result = supervise(command, source, owner, legacy, kwargs)
             if result is not None:
                 result['assistant_engine'] = 'deepagents'
         if result is None:
             result = legacy(command)
+        if (not active_draft and result.keys() <= {'answer', 'assistant_engine'}
+                and should_check_public(command, result.get('answer', ''))):
+            result = research_escalation(library, command, allow_web=True) or result
+        if result.get('tool_used'):
+            result.setdefault('tool_execution', [{'tool': result['tool_used'], 'status': 'returned'}])
         action = {}
         if result.get('route'):
             action['route'] = {'url': result['route']['url']}
@@ -191,9 +232,14 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             action['translation_mode'] = result['translation_mode']
         if result.get('pdf'):
             action['pdf'] = result['pdf']
+        if result.get('capture'):
+            action['capture'] = result['capture']
         if result.get('focused_document'):
             action['focused_document'] = result['focused_document']
-        library.add_turn(source, command, result.get('history_answer', result.get('answer', '')), action)
+        if result.get('tool_execution'):
+            action['tool_execution'] = result['tool_execution']
+        library.add_turn(source, result.pop('history_prompt', command),
+                         result.get('history_answer', result.get('answer', '')), action)
         result.pop('history_answer', None)
         return result
 
@@ -256,7 +302,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             'telegram_message': telegram_message,
             'connector_gateway': connector_gateway,
             'documents': document_action,
-            'research': lambda question: {**(research_question(library, f'Research {question}') or {}), 'research': True},
+            'research': lambda question: research_escalation(library, f'Research {question}')
+            or {'answer': 'Give me a public source or topic to research.'},
             'directions': lambda origin, destination, mode: legacy(f'{mode} directions from {origin} to {destination}'),
             'translate': lambda text, language: legacy(f'Translate “{text}” into {language}'),
             'reminder': lambda title, when: legacy(f'Remind me to {title} {when}'),
@@ -270,6 +317,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                         voice_anchor=None, voice_privacy=None, allow_camera=True, telegram_owner=None):
         if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', session):
             raise ValueError('Invalid conversation ID.')
+        if session != 'hey-gig-shared' and captures:
+            photo = capture_command(command, allowed=allow_camera, camera_privacy=voice_privacy)
+            if photo is not None:
+                return photo
         if session == 'hey-gig-shared' and re.fullmatch(
                 r'(?:hi|hey|hello|hiya|namaste|नमस्ते)(?:[ ,]+(?:gig|hey gig))?[.!? ।]*', command.strip(), re.I):
             if command.strip().startswith('नमस्ते'):
@@ -282,11 +333,10 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                               '“Research a topic,” “Remind me tomorrow at 5 PM,” or “Directions from Jaipur to Ajmer.” '
                               'I can also look up saved scans and run routines. '
                               'Drive uploads and calls require approval on the tablet.'}
-        if memory and re.fullmatch(r"(?:what (?:do you remember about me|are my (?:saved )?preferences)|show (?:my |saved )?preferences)[?.!]*",
-                                   command.strip(), re.I):
-            saved = memory.snapshot()
-            summary = ', '.join(f'{key.replace("_", " ")}: {value}' for key, value in saved.items())
-            return {'answer': f'Your saved preferences are {summary}.' if saved else 'You have no saved preferences yet.'}
+        if memory and session != 'hey-gig-shared':
+            result = memory_command(memory, command)
+            if result is not None:
+                return {key: value for key, value in result.items() if not key.startswith('history_')}
         if session == 'hey-gig-shared':
             pdf = pdf_request(library, deliveries, command, telegram_owner=telegram_owner)
             if pdf:
@@ -296,9 +346,6 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                                           telegram_owner=telegram_owner)
                 if action:
                     return action
-            researched = research_question(library, command)
-            if researched:
-                return {**researched, 'research': True}
         try:
             proposal = voice_proposal(voice_jobs, session, command, active_document) if voice_jobs else None
         except ValueError as error:
@@ -691,6 +738,26 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
         def json_reply(self, data):
             return self.reply(200, json.dumps(data).encode(), 'application/json')
 
+        def voice_readout_reply(self):
+            if not readout_slot.acquire(blocking=False):
+                return self.reply(409, b'The voice reader is busy. Try again.')
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if not 1 <= size <= 36_000:
+                    return self.reply(413, b'The voice request exceeds its size limit.')
+                self.connection.settimeout(8)
+                data = json.loads(self.rfile.read(size))
+                text = data.get('text') if isinstance(data, dict) else None
+                if not isinstance(text, str) or not 1 <= len(text.strip()) <= 3000:
+                    return self.reply(400, b'Choose a reply up to 3,000 characters.')
+                return self.reply(200, synthesize_readout(text), 'audio/wav')
+            except (ValueError, UnicodeError):
+                return self.reply(400, b'No readable text was available.')
+            except (OSError, EOFError, subprocess.SubprocessError):
+                return self.reply(503, b'The local voice reader is unavailable.')
+            finally:
+                readout_slot.release()
+
         def voice_control_reply(self):
             try:
                 length = int(self.headers.get('Content-Length', '0'))
@@ -830,7 +897,13 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
             video = video_link_command(command)
             if video is not None:
                 return video
-            return assistant_reply(command, session, **options)
+            researched = research_escalation(library, command)
+            if researched is not None:
+                return researched
+            result = assistant_reply(command, session, **options)
+            if result.keys() <= {'answer'} and should_check_public(command, result.get('answer', '')):
+                return research_escalation(library, command, allow_web=True) or result
+            return result
 
         def read_microphone(self):
             length = int(self.headers.get('Content-Length', '0'))
@@ -1041,6 +1114,8 @@ def make_server(host, port, token, library_path=None, voice=None, *, enable_tele
                 return self.video_translation_reply()
             if library and self.path in ('/assistant/voice', '/assistant/tablet-voice'):
                 return self.voice_reply()
+            if library and self.path == '/voice/read':
+                return self.voice_readout_reply()
             if library and self.path in ('/voice/decision', '/voice/announce', '/live/offer',
                                          '/live/stop', '/assistant/preferences'):
                 return self.voice_control_reply()

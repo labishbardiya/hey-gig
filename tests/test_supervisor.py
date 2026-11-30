@@ -22,6 +22,53 @@ except ImportError:
 
 @unittest.skipIf(FakeMessagesListChatModel is None, 'Install requirements-agent-tools.txt')
 class SupervisorTests(unittest.TestCase):
+    @patch.dict(os.environ, {'GIG_SUPERVISOR_URL': 'http://127.0.0.1:18767/v1'})
+    def test_public_review_uses_separate_agent_and_returns_receipts(self):
+        from gig.supervisor import run_supervisor
+
+        class Model(FakeMessagesListChatModel):
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+        def use(name, args, identifier):
+            return AIMessage(content='', tool_calls=[{'name': name, 'args': args, 'id': identifier}])
+
+        model = Model(responses=[
+            use('research', {'question': 'Java 25'}, 'public_lookup'),
+            use('review_public_evidence', {}, 'verify'),
+            AIMessage(content='The cited source has details. Publication date is missing.'),
+            AIMessage(content='Here is my final answer.'),
+        ])
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        library = Library(Path(directory) / 'test.db')
+        findings = '## Findings\n\nThe documentation is available.\n\n## Sources\n\nhttps://example.org'
+        result = run_supervisor(library, None, 'Find and review public evidence on Java 25', 'app',
+                                {'research': lambda _: {'answer': findings, 'research': True}}, model=model)
+        self.assertIn(findings, result['answer'])
+        self.assertIn('Publication date is missing.', result['answer'])
+        self.assertEqual(result['tool_execution'], [{'tool': 'research', 'status': 'returned'},
+                                                   {'tool': 'review_public_evidence', 'status': 'returned'}])
+
+    def test_skill_discovery_reports_only_installed_matches(self):
+        from gig.supervisor import run_supervisor
+
+        class Model(FakeMessagesListChatModel):
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+        model = Model(responses=[
+            AIMessage(content='', tool_calls=[{'name': 'find_installed_skills',
+                                               'args': {'task': 'summarize website'},
+                                               'id': 'skills'}]),
+            AIMessage(content='An invented skill.'),
+        ])
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        library = Library(Path(directory) / 'test.db')
+        with patch('gig.research_escalation.discover_skills', return_value=[('god-scrape', 'Read public pages')]):
+            result = run_supervisor(library, None, 'What capability fits website reading?', 'app', {}, model=model)
+        self.assertIn('**god-scrape**', result['answer'])
+        self.assertNotIn('invented', result['answer'])
+
     def test_canonical_pdf_survives_telegram_followup_and_requires_drive_approval(self):
         class Model(FakeMessagesListChatModel):
             def bind_tools(self, tools, **kwargs):
@@ -65,6 +112,7 @@ class SupervisorTests(unittest.TestCase):
             }).encode(), headers=headers), timeout=10) as response:
                 created = json.load(response)
             self.assertEqual(created['assistant_engine'], 'deepagents')
+            self.assertEqual(created['tool_execution'], [{'tool': 'documents', 'status': 'returned'}])
             adapter.process('fixture', {'update_id': 1, 'message': {
                 'chat': {'type': 'private', 'id': 12345}, 'text': 'Put the one you just made on Drive'
             }})
@@ -75,6 +123,8 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(state['deliveries'][0]['document_id'], created['pdf'])
         self.assertEqual(state['deliveries'][0]['state'], 'pending')
         self.assertEqual([turn['source'] for turn in state['conversation']], ['app', 'telegram'])
+        self.assertEqual(state['conversation'][0]['action']['tool_execution'],
+                         [{'tool': 'documents', 'status': 'returned'}])
 
     def test_music_draft_resumes_from_checkpoint_after_reopening_backend(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())

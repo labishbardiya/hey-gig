@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from gig.agent_tools import build_mcp
 from gig.library import Library
-from gig.personal_memory import PersonalMemory
+from gig.personal_memory import PersonalMemory, memory_command
 
 AGENT = 'agent-00000000-0000-0000-0000-000000000001'
 
@@ -25,6 +25,22 @@ class PersonalMemoryTests(unittest.TestCase):
         self.assertEqual(reopened.set('spoken_language', 'Hinglish'), {'spoken_language': 'Hinglish'})
         self.assertEqual(reopened.delete('spoken_language'), {})
         self.assertIsNone(self.memory.get('spoken_language'))
+
+    def test_spoken_edits_update_the_same_fact_and_hide_the_value_from_history(self):
+        first = memory_command(self.memory, 'Remember that my project is Terra.')
+        self.assertEqual(first['history_prompt'], 'Remember my project.')
+        memory_command(self.memory, 'Remember my project is Aster.')
+        recalled = memory_command(self.memory, 'What’s my project?')
+        self.assertIn('Aster', recalled['answer'])
+        self.assertNotIn('Aster', recalled['history_answer'])
+        memory_command(self.memory, 'Forget my project.')
+        self.assertIsNone(memory_command(self.memory, 'What is my project?'))
+        self.assertEqual(self.memory.snapshot(), {})
+
+    def test_memory_command_rejects_credentials(self):
+        result = memory_command(self.memory, 'Remember my API key is nvapi-demo.')
+        self.assertNotIn('nvapi-demo', str(result))
+        self.assertEqual(self.memory.snapshot(), {})
 
     def test_limit_failure_rolls_back(self):
         for number in range(7):

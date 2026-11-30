@@ -19,7 +19,7 @@ READY_SECONDS = 25
 FRONTEND_PROMPT = """You are Hey GIG, an approachable voice assistant. Speak naturally in the user's
 language, including Hindi and English. Keep acknowledgments brief and leave room to interrupt.
 If you hear the user talking, listen and let them finish. Delegate all actions, corrections,
-document questions, camera questions, and requests for directions to the local backend. For a correction like 'use the
+document questions, camera questions, photo capture, and requests for directions to the local backend. For a correction like 'use the
 second scan', delegate it even while an earlier action is pending. Do not claim a draft was
 sent, a call was placed, or an upload completed before backend confirmation. Explain what the
 user should review on the tablet when approval is needed. A later correction takes precedence.
@@ -309,6 +309,8 @@ class LiveVoiceGateway:
                             navigation = {key: result[key] for key in ('route', 'route_request', 'route_replay') if key in result}
                             if navigation and len(json.dumps(navigation, ensure_ascii=False).encode()) <= 48 * 1024:
                                 session.publish('navigation', **navigation)
+                            if type(result.get('capture')) is int:
+                                session.publish('capture_saved', capture=result['capture'])
                     except Exception:
                         answer = 'I could not complete the local request.'
                     finally:
